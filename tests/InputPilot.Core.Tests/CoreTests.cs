@@ -1,3 +1,4 @@
+using System.Drawing;
 using InputPilot.Core.Browser;
 using InputPilot.Core.Config;
 using InputPilot.Core.Engine;
@@ -477,6 +478,7 @@ public class RuleOptionTests
         store.SetTerminalRule("claude", InputState.Chinese);
         store.SetAppIndicator("a.exe", "A", true);
         store.SetShortcut(ShortcutAction.Cycle, "RCtrl");
+        store.SetIndicatorText(InputState.Chinese, "拼");
         string file = Path.Combine(dir, "export.json");
         store.Export(file);
 
@@ -494,6 +496,7 @@ public class RuleOptionTests
         Assert.Equal(new SiteRule("^x", InputState.English, SiteRuleKind.Regex, false), Assert.Single(other.Current.Sites));
         Assert.True(Assert.Single(other.Current.Apps).HideIndicator);
         Assert.Equal("RCtrl", Assert.Single(other.Current.Shortcuts).Keys);
+        Assert.Equal(new StateText(InputState.Chinese, "拼"), Assert.Single(other.Current.IndicatorTexts));
         Assert.Contains("mine.exe", File.ReadAllText(Path.Combine(otherDir, "config.json.before-import")));
         Assert.Equal("claude", new ConfigStore(otherDir).Current.Terminal[0].Program);
     }
@@ -608,4 +611,63 @@ public class InputMethodStateTests
         policy.Enter(place, new AppConfig { Apps = [new AppRule("a.exe", "", AChinese)] }, 0);
         Assert.Equal(AChinese, policy.Observe(BChinese, 10));
     }
+}
+
+public class IndicatorTests
+{
+    private static readonly InputState Pinyin = InputStates.ForMethod(new MethodId(0x0804, Guid.NewGuid(), Guid.NewGuid()), InputState.Chinese);
+    private static readonly BadgeColors Own = new(Color.FromArgb(1, 2, 3), Color.FromArgb(4, 5, 6));
+
+    private static ConfigStore Store(out string dir) => new(dir = Directory.CreateTempSubdirectory().FullName);
+
+    [Fact]
+    public void Colors_from_version_0_4_look_the_same()
+    {
+        string dir = Directory.CreateTempSubdirectory().FullName;
+        File.WriteAllText(Path.Combine(dir, "config.json"), """{"IndicatorColors":[{"State":"Chinese","Color":"#FFEE00"},{"State":"English","Color":"red"}]}""");
+        var config = new ConfigStore(dir).Current;
+        Assert.Equal((IndicatorContent.Short, IndicatorScheme.Colorful), (config.IndicatorContent, config.IndicatorScheme));
+        Assert.Equal(("#FFEE00", "#000000"), Hex(IndicatorPalette.Of(InputState.Chinese, config, false)));
+        Assert.Equal(("#2B6CD4", "#FFFFFF"), Hex(IndicatorPalette.Of(InputState.English, config, false))); // not a color
+        Assert.Equal(("#4A4F57", "#FFFFFF"), Hex(IndicatorPalette.Of(InputState.EnglishKeyboard, config, true)));
+    }
+
+    [Fact]
+    public void Own_colors_win_over_the_scheme_and_can_be_reset()
+    {
+        var store = Store(out string dir);
+        store.Update(c => c with { IndicatorScheme = IndicatorScheme.Dark });
+        var scheme = IndicatorPalette.Of(InputState.Chinese, store.Current, false);
+        store.SetIndicatorColors(InputState.Chinese, Own);
+        var config = new ConfigStore(dir).Current;
+        Assert.Equal(Hex(Own), Hex(IndicatorPalette.Of(InputState.Chinese, config, false)));
+        Assert.Equal(Hex(Own), Hex(IndicatorPalette.Of(Pinyin, config, false)));
+        Assert.Equal(scheme, IndicatorPalette.Of(InputState.English, config, false));
+        store.SetIndicatorColors(Pinyin, null);
+        Assert.Equal(scheme, IndicatorPalette.Of(Pinyin, store.Current, false));
+    }
+
+    [Fact]
+    public void Only_the_system_scheme_follows_windows()
+    {
+        foreach (var scheme in Enum.GetValues<IndicatorScheme>())
+        {
+            var config = new AppConfig { IndicatorScheme = scheme };
+            Assert.Equal(scheme == IndicatorScheme.System, IndicatorPalette.Of(InputState.Chinese, config, true) != IndicatorPalette.Of(InputState.Chinese, config, false));
+        }
+    }
+
+    [Fact]
+    public void Own_text_is_kept_per_state_and_blank_removes_it()
+    {
+        var store = Store(out string dir);
+        store.SetIndicatorText(InputState.Chinese, " 中文 ");
+        store.SetIndicatorText(Pinyin, "拼音");
+        var config = new ConfigStore(dir).Current;
+        Assert.Equal(("中文", "拼音", null), (IndicatorPalette.TextOf(InputState.Chinese, config), IndicatorPalette.TextOf(Pinyin, config), IndicatorPalette.TextOf(InputState.English, config)));
+        store.SetIndicatorText(Pinyin, "  ");
+        Assert.Empty(store.Current.IndicatorTexts);
+    }
+
+    private static (string, string) Hex(BadgeColors c) => (IndicatorPalette.Hex(c.Back), IndicatorPalette.Hex(c.Text));
 }

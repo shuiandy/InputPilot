@@ -1,14 +1,12 @@
 using System.Diagnostics;
-using System.Drawing;
 using System.Globalization;
-using System.Text.RegularExpressions;
 using InputPilot.Core.Config;
 using InputPilot.Core.Ime;
 using InputPilot.Core.Input;
 
 namespace InputPilot.Services;
 
-public static partial class Labels
+public static class Labels
 {
     /// <summary>What the user can choose from: the states of the installed keyboards.</summary>
     public static IReadOnlyList<InputState> States => InputStates.Installed();
@@ -68,22 +66,23 @@ public static partial class Labels
         _ => Culture(state.General().Language() ?? 0)?.TwoLetterISOLanguageName.ToUpperInvariant() ?? "?",
     };
 
-    public static Color ColorOf(InputState state, AppConfig config) =>
-        Parse(config.IndicatorColors.FirstOrDefault(c => c.State == state)?.Color)
-        ?? (state.General() is var general && general != state ? ColorOf(general, config) : DefaultColor(state));
+    /// <summary>What the badge says about a state: the user's own text, else what the settings ask for.</summary>
+    public static string Badge(InputState state, AppConfig config) => IndicatorPalette.TextOf(state, config) ?? Usual(state, config.IndicatorContent);
 
-    public static Color DefaultColor(InputState state) => state switch
+    /// <summary>What the badge says when the user did not write a text.</summary>
+    public static string Usual(InputState state, IndicatorContent content) => content switch
     {
-        InputState.Chinese => Color.FromArgb(0xD8, 0x3B, 0x3B),
-        InputState.English => Color.FromArgb(0x2B, 0x6C, 0xD4),
-        InputState.EnglishKeyboard => Color.FromArgb(0x4A, 0x4F, 0x57),
-        _ => Color.FromArgb(0x2E, 0x8B, 0x57),
+        IndicatorContent.Name => Of(state),
+        IndicatorContent.ShortAndName => $"{Short(state)} {NameOnly(state)}",
+        _ => Short(state),
     };
 
-    private static Color? Parse(string? text) => text is not null && HexColor().IsMatch(text)
-        ? Color.FromArgb(0xFF, Color.FromArgb(int.Parse(text.AsSpan(1), NumberStyles.HexNumber, CultureInfo.InvariantCulture))) : null;
-
-    [GeneratedRegex("^#[0-9A-Fa-f]{6}$")] private static partial Regex HexColor();
+    /// <summary>The name without the mode, which the short form next to it already tells.</summary>
+    private static string NameOnly(InputState state)
+    {
+        string name = Of(state);
+        return state.General() is InputState.Chinese or InputState.English && name.EndsWith(Mode(state), StringComparison.Ordinal) ? name[..^Mode(state).Length] : name;
+    }
 
     private static CultureInfo? Culture(int language)
     {

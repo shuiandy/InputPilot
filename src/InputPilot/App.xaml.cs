@@ -88,7 +88,7 @@ public partial class App : Application
     private bool HiddenIn(EngineStatus? status) => status is not null && Config.Current.App(status.Context.Process)?.HideIndicator == true;
 
     /// <summary>Shows what the badge looks like while the user changes its settings.</summary>
-    public void PreviewIndicator(InputState state) => _indicator?.ShowText(Labels.Short(state), state);
+    public void PreviewIndicator(InputState state) => _indicator?.Preview(state);
 
     private void OnStatus(EngineStatus status)
     {
