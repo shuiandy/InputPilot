@@ -21,7 +21,11 @@
                 <NavigationViewItem Content="外观" Tag="appearance"><NavigationViewItem.Icon><FontIcon Glyph="&#xE790;"/></NavigationViewItem.Icon></NavigationViewItem>
                 <NavigationViewItem Content="设置" Tag="settings"><NavigationViewItem.Icon><FontIcon Glyph="&#xE713;"/></NavigationViewItem.Icon></NavigationViewItem>
             </NavigationView.MenuItems>
-            <Frame x:Name="Page"/>
+            <Grid>
+                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                <InfoBar x:Name="ProblemBar" Severity="Warning" Title="设置文件有问题" Margin="28,12,28,0" MaxWidth="844"/>
+                <Frame x:Name="Page" Grid.Row="1"/>
+            </Grid>
         </NavigationView>
     </Grid>
 </Window>

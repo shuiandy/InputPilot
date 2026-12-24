@@ -24,6 +24,13 @@ public sealed partial class MainWindow : Window
         var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
         int width = Math.Min((int)(860 * scale), area.Width), height = Math.Min((int)(640 * scale), area.Height);
         AppWindow.MoveAndResize(new RectInt32(area.X + (area.Width - width) / 2, area.Y + (area.Height - height) / 2, width, height));
+        if (App.Current.Config.Problem is { } problem)
+        {
+            ProblemBar.Message = (problem.Skipped.Count == 0 ? "文件无法读取，已恢复默认设置。"
+                : $"这些项无效，已跳过，其他设置照常使用：{string.Join("、", problem.Skipped.Take(5))}{(problem.Skipped.Count > 5 ? $" 等 {problem.Skipped.Count} 项" : "")}。")
+                + "原文件保存为 config.json.bad。";
+            ProblemBar.IsOpen = true;
+        }
         Nav.SelectedItem = Nav.MenuItems[0];
     }
 

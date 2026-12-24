@@ -1,6 +1,6 @@
 # Runs the real-window checks one at a time, only while nobody uses the computer. ASCII only.
 # The running InputPilot is paused during a check, because two instances would both switch the IME.
-param([Parameter(Mandatory)]$BuildRoot, [string[]]$Parts = @('taps','ui','features win32','features chrome','features terminal','features fast','terminal single','terminal panes','engine 1'), [int]$Minutes = 45, [int]$Tries = 4)
+param([Parameter(Mandatory)]$BuildRoot, [string[]]$Parts = @('taps','ui','features win32','features chrome','features terminal','features fast','features focus','terminal single','terminal panes','engine 1'), [int]$Minutes = 45, [int]$Tries = 4)
 $ErrorActionPreference = 'Stop'
 Add-Type 'using System;using System.Runtime.InteropServices;public static class Idle{[StructLayout(LayoutKind.Sequential)]struct L{public uint cb,t;}[DllImport("user32.dll")]static extern bool GetLastInputInfo(ref L l);public static long Ms(){var l=new L{cb=8};GetLastInputInfo(ref l);return unchecked((uint)Environment.TickCount-l.t);}}'
 $probe = (Get-ChildItem "$BuildRoot\ImeProbe\bin" -Recurse -Filter ImeProbe.exe | Select-Object -First 1).FullName
@@ -23,7 +23,7 @@ foreach ($part in $Parts) {
     } finally { foreach ($path in $paused) { explorer.exe $path } }
     "=== $part, try ${try}: $(if ($done) { 'PASS' } else { 'not passed' }) $(Get-Date -Format HH:mm:ss)"
     if (-not $done) { $text.Trim() }
-    else { ($text -split "`n" | Where-Object { $_ -match 'passed|memory|badge at|wrong:|narrow|second window' }) -join "`n" }
+    else { ($text -split "`n" | Where-Object { $_ -match 'passed|memory|badge at|wrong:|missed:|narrow|second window' }) -join "`n" }
   }
   if (-not $done) { $failed += $part }
 }

@@ -99,6 +99,7 @@ static class FeatureProbe
         if (part == "taps") Taps();
         if (part == "methods") Methods();
         if (part == "fast") Fast();
+        if (part == "focus") Focus();
         if (part == "chrome") Chrome();
         if (part == "firefox") Firefox();
         if (part == "terminal") Terminal();
@@ -153,6 +154,31 @@ static class FeatureProbe
                     status?.Context.Window == second && status.State == Probe.Chinese);
             }
             finally { if (!other.HasExited) other.Kill(); }
+        }
+
+        // The indicator must also show up when the focus moves on while the engine is still dealing with the new window.
+        void Focus()
+        {
+            using var plain = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, "window") { UseShellExecute = false })!;
+            using var restless = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, "restless") { UseShellExecute = false })!;
+            try
+            {
+                nint Window(Process p) => Probe.WaitWindow(h => Native.WindowText(h).StartsWith("IP")
+                    && Native.GetWindowThreadProcessId(h, out uint pid) != 0 && pid == p.Id);
+                nint a = Window(plain), b = Window(restless), announced = 0;
+                if (a == 0 || b == 0) { Check("test windows opened", false); return; }
+                engine.StatusChanged += s => { if (s.Announce) Volatile.Write(ref announced, s.Context.Window); };
+                int missed = 0; const int Rounds = 120;
+                for (int i = 0; i < Rounds; i++)
+                {
+                    if (!Probe.Focus(a)) throw new InvalidOperationException("Test window lost focus.");
+                    Thread.Sleep(200);
+                    if (!Probe.Focus(b)) throw new InvalidOperationException("Test window lost focus.");
+                    if (!SpinWait.SpinUntil(() => Volatile.Read(ref announced) == b, 700)) missed++;
+                }
+                Check($"indicator announced while the focus moves on, {Rounds} times, missed: {missed}", missed == 0);
+            }
+            finally { foreach (var p in new[] { plain, restless }) try { p.Kill(); } catch { } }
         }
 
         // How often does fast typing end up in the wrong order? One lucky run proves nothing.
