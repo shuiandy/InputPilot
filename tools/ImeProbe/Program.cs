@@ -1,0 +1,180 @@
+// End-to-end check: switch the state of test windows this tool opens, type "nihao ", and look at what arrives.
+// It never types unless its own window is in front, and it waits for the user to be idle first.
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using InputPilot.Core.Ime;
+using InputPilot.Core.Interop;
+
+if (InputPilot.Core.Terminal.ConsoleScreens.RunIfRequested(args)) return 0;
+if (args is ["window"]) { EngineProbe.HostWindow(); return 0; }
+bool features = args is ["features", _], terminalMode = args is ["terminal", _];
+bool engineMode = args.Length > 0 && args[0] == "engine";
+int cycles = !features && !terminalMode && args.Length > (engineMode ? 1 : 0) ? int.Parse(args[^1]) : 3;
+string dir = Directory.CreateTempSubdirectory("inputpilot-probe").FullName;
+Console.OutputEncoding = System.Text.Encoding.UTF8;
+Console.WriteLine($"Chinese IME: {ChineseIme.Current}, zh layout 0x{ImeController.FindLayout(true):X}, en layout 0x{ImeController.FindLayout(false):X}");
+
+var waiting = Stopwatch.StartNew();
+while (Native.IdleMilliseconds() < 15000)
+{
+    if (waiting.Elapsed.TotalMinutes > 5) { Console.WriteLine("SKIPPED: someone is using the computer."); return 2; }
+    Thread.Sleep(500);
+}
+
+nint original = Native.GetForegroundWindow();
+var ime = new ImeController();
+bool allOk = true;
+try
+{
+    if (terminalMode) allOk = TerminalProbe.Run(dir, args[1]);
+    else if (features) allOk = FeatureProbe.Run(dir, args[1]);
+    else if (engineMode) allOk = EngineProbe.Run(dir, cycles, args.Length > 2 ? args[1] : @"C:\Program Files\Google\Chrome\Application\chrome.exe");
+    else
+    {
+        allOk &= WinForms();
+        allOk &= Chrome();
+        allOk &= Terminal();
+    }
+}
+finally { Probe.Focus(original); }
+Console.WriteLine(allOk ? "ALL PASS" : "FAILURES");
+return allOk ? 0 : 1;
+
+bool WinForms()
+{
+    TextBox box = null!; Form form = null!; nint hwnd = 0;
+    var ready = new ManualResetEventSlim();
+    var ui = new Thread(() =>
+    {
+        form = new Form { Text = "InputPilot probe", Width = 500, Height = 200, StartPosition = FormStartPosition.CenterScreen };
+        box = new TextBox { Dock = DockStyle.Fill, Multiline = true };
+        form.Controls.Add(box);
+        form.Shown += (_, _) => { hwnd = form.Handle; box.Focus(); ready.Set(); };
+        Application.Run(form);
+    });
+    ui.SetApartmentState(ApartmentState.STA);
+    ui.Start(); ready.Wait();
+    bool ok = Run("Win32 text box", hwnd, () => form.Invoke(() => box.Text), () => form.Invoke(() => box.Clear()));
+    form.Invoke(form.Close); ui.Join();
+    return ok;
+}
+
+bool Chrome()
+{
+    string? exe = new[] { @"C:\Program Files\Google\Chrome\Application\chrome.exe", @"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe" }.FirstOrDefault(File.Exists);
+    if (exe is null) { Console.WriteLine("Chrome: not installed"); return true; }
+    string page = Path.Combine(dir, "probe.html");
+    File.WriteAllText(page, "<!doctype html><meta charset=utf-8><title>IPP:</title><textarea id=t autofocus style='width:90%;height:80%'></textarea><script>t.oninput=()=>document.title='IPP:'+t.value;t.onkeydown=e=>{if(e.key=='F9'){t.value='';document.title='IPP:'}}</script>");
+    using var process = Process.Start(new ProcessStartInfo(exe, $"--user-data-dir=\"{Path.Combine(dir, "chrome")}\" --no-first-run --no-default-browser-check --window-size=600,300 --app=\"file:///{page.Replace('\\', '/')}\"") { UseShellExecute = false })!;
+    try
+    {
+        nint hwnd = Probe.WaitWindow(h => Native.WindowText(h).StartsWith("IPP:"));
+        if (hwnd == 0) { Console.WriteLine("Chrome: window not found"); return false; }
+        Thread.Sleep(800);
+        return Run("Chrome page", hwnd, () => Native.WindowText(hwnd)[4..], () => Probe.Key(0x78, hwnd));
+    }
+    finally { try { process.Kill(true); } catch { } }
+}
+
+bool Terminal()
+{
+    string output = Path.Combine(dir, "terminal.txt"), script = Path.Combine(dir, "read.ps1");
+    File.WriteAllText(script, $"while($true){{ $x = Read-Host; if($x -eq 'q'){{break}}; [IO.File]::WriteAllText('{output}', $x) }}");
+    Process.Start(new ProcessStartInfo("wt.exe", $"-w new --title InputPilotProbe --suppressApplicationTitle pwsh -NoProfile -File \"{script}\"") { UseShellExecute = true });
+    nint hwnd = Probe.WaitWindow(h => Native.WindowText(h) == "InputPilotProbe");
+    if (hwnd == 0) { Console.WriteLine("Terminal: window not found"); return false; }
+    Thread.Sleep(1500);
+    bool ok = Run("Windows Terminal", hwnd,
+        () => { Probe.Key(0x0D, hwnd); Thread.Sleep(150); return File.Exists(output) ? File.ReadAllText(output) : ""; },
+        () => File.Delete(output));
+    if (ime.Apply(ImeController.FocusTarget(hwnd), InputState.EnglishKeyboard)) { Probe.Key('Q', hwnd); Probe.Key(0x0D, hwnd); }
+    return ok;
+}
+
+bool Run(string name, nint hwnd, Func<string> read, Action clear)
+{
+    InputState[] sequence = [InputState.Chinese, InputState.English, InputState.EnglishKeyboard, InputState.English, InputState.Chinese, InputState.EnglishKeyboard];
+    int pass = 0, total = 0; var times = new List<long>();
+    for (int i = 0; i < cycles; i++)
+        foreach (var wanted in sequence)
+        {
+            if (!Probe.Focus(hwnd)) { Console.WriteLine($"{name}: could not get focus"); return false; }
+            clear();
+            nint target = ImeController.FocusTarget(hwnd);
+            var clock = Stopwatch.StartNew();
+            bool applied = ime.Apply(target, wanted);
+            times.Add(clock.ElapsedMilliseconds);
+            foreach (char c in "NIHAO ") Probe.Key(c, hwnd);
+            Thread.Sleep(200);
+            string text = read().Trim();
+            bool typedChinese = text.Any(c => c >= 0x4E00 && c <= 0x9FFF);
+            bool good = applied && text.Length > 0 && typedChinese == (wanted == InputState.Chinese);
+            total++; if (good) pass++;
+            else Console.WriteLine($"  {name} #{i} {wanted}: applied={applied} text='{text}' now={ime.Read(target)}");
+        }
+    var caret = CaretLocator.Find(ImeController.FocusTarget(hwnd));
+    Console.WriteLine($"{name}: caret {(caret is { } c0 ? c0.ToString() : "not exposed")}");
+    times.Sort();
+    Console.WriteLine($"{name}: {pass}/{total} passed, switch median {times[times.Count / 2]}ms, max {times[^1]}ms");
+    return pass == total;
+}
+
+static class Probe
+{
+    [StructLayout(LayoutKind.Sequential)] struct KEYBDINPUT { public ushort vk, scan; public uint flags, time; public nint extra; }
+    [StructLayout(LayoutKind.Sequential)] struct MOUSEINPUT { public int dx, dy; public uint data, flags, time; public nint extra; }
+    [StructLayout(LayoutKind.Explicit)] struct Union { [FieldOffset(0)] public MOUSEINPUT mi; [FieldOffset(0)] public KEYBDINPUT ki; }
+    [StructLayout(LayoutKind.Sequential)] struct INPUT { public uint type; public Union u; }
+    [DllImport("user32.dll")] static extern uint SendInput(uint n, INPUT[] inputs, int size);
+    [DllImport("user32.dll")] static extern uint MapVirtualKeyW(uint code, uint type);
+
+    public static void Key(int vk, nint expected, int pause = 25)
+    {
+        if (Native.GetForegroundWindow() != expected) throw new InvalidOperationException("Focus moved away; stopped typing.");
+        ushort scan = (ushort)MapVirtualKeyW((uint)vk, 0);
+        var down = new INPUT { type = 1 }; down.u.ki = new KEYBDINPUT { vk = (ushort)vk, scan = scan };
+        var up = down; up.u.ki.flags = 2;
+        SendInput(2, [down, up], Marshal.SizeOf<INPUT>());
+        if (pause > 0) Thread.Sleep(pause);
+    }
+
+    public static void Chord(int modifier, int vk, nint expected) => Chord([modifier], vk, expected);
+
+    public static void Chord(int[] modifiers, int vk, nint expected)
+    {
+        void Send(int m, uint flags)
+        {
+            var input = new INPUT { type = 1 };
+            input.u.ki = new KEYBDINPUT { vk = (ushort)m, scan = (ushort)MapVirtualKeyW((uint)m, 0), flags = flags };
+            SendInput(1, [input], Marshal.SizeOf<INPUT>());
+            Thread.Sleep(10);
+        }
+        foreach (int m in modifiers) Send(m, 0);
+        try { Key(vk, expected); } finally { foreach (int m in modifiers.Reverse()) Send(m, 2); }
+    }
+
+    public static bool Focus(nint hwnd)
+    {
+        for (int i = 0; i < 20; i++)
+        {
+            if (Native.GetForegroundWindow() == hwnd) return true;
+            // An empty mouse event makes this process the last input source, which Windows requires for focus changes.
+            SendInput(1, [new INPUT { type = 0 }], Marshal.SizeOf<INPUT>());
+            Native.SetForegroundWindow(hwnd);
+            Thread.Sleep(50);
+        }
+        return false;
+    }
+
+    public static nint WaitWindow(Func<nint, bool> match)
+    {
+        for (int i = 0; i < 80; i++)
+        {
+            nint found = 0;
+            Native.EnumWindows((h, _) => { if (Native.IsWindowVisible(h) && match(h)) { found = h; return false; } return true; }, 0);
+            if (found != 0) return found;
+            Thread.Sleep(100);
+        }
+        return 0;
+    }
+}

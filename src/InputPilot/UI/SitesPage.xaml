@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page x:Class="InputPilot.UI.SitesPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:CommunityToolkit.WinUI.Controls"
+    xmlns:local="using:InputPilot.UI">
+    <ScrollViewer>
+        <StackPanel Padding="28,12,28,28" MaxWidth="900">
+            <TextBlock Text="网站" Style="{StaticResource TitleTextBlockStyle}"/>
+            <TextBlock Text="在浏览器里打开这些网站时切换输入状态，优先于浏览器本身的程序规则。支持 Chrome、Edge、Firefox 等常见浏览器。"
+                       TextWrapping="Wrap" Margin="0,4,0,0" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+
+            <TextBlock Text="添加网站" Style="{StaticResource SectionTextStyle}"/>
+            <Grid ColumnSpacing="8">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <TextBox x:Name="Pattern" PlaceholderText="github.com，也可以带路径，如 docs.google.com/spreadsheets" KeyDown="Pattern_KeyDown" AutomationProperties.Name="网址"/>
+                <ComboBox x:Name="NewState" Grid.Column="1" MinWidth="120" AutomationProperties.Name="输入状态"/>
+                <Button Grid.Column="2" Content="添加" Style="{StaticResource AccentButtonStyle}" Click="Add_Click"/>
+            </Grid>
+            <TextBlock x:Name="Error" Text="这不是有效的网址。" Visibility="Collapsed" Margin="1,4,0,0" Foreground="{ThemeResource SystemFillColorCriticalBrush}"/>
+
+            <TextBlock Text="规则" Style="{StaticResource SectionTextStyle}"/>
+            <ItemsControl x:Name="Rules">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="local:RuleItem">
+                        <controls:SettingsCard Header="{x:Bind Title}" Description="{x:Bind Detail}" Margin="0,0,0,4">
+                            <controls:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE774;"/></controls:SettingsCard.HeaderIcon>
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <ComboBox MinWidth="120" ItemsSource="{x:Bind States}" SelectedIndex="{x:Bind StateIndex, Mode=TwoWay}" AutomationProperties.Name="{x:Bind Title}"/>
+                                <Button Style="{StaticResource SubtleButtonStyle}" Click="Remove_Click" ToolTipService.ToolTip="删除规则" AutomationProperties.Name="删除规则">
+                                    <FontIcon Glyph="&#xE74D;" FontSize="16"/>
+                                </Button>
+                            </StackPanel>
+                        </controls:SettingsCard>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock x:Name="Empty" Text="还没有规则。" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="1,4,0,0"/>
+
+            <TextBlock Text="地址栏" Style="{StaticResource SectionTextStyle}"/>
+            <controls:SettingsCard Header="光标在地址栏时" Description="离开地址栏后恢复网站或浏览器的规则">
+                <ComboBox x:Name="AddressBar" MinWidth="120" SelectionChanged="AddressBar_Changed" AutomationProperties.Name="地址栏状态"/>
+            </controls:SettingsCard>
+        </StackPanel>
+    </ScrollViewer>
+</Page>
