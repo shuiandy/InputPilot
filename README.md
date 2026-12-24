@@ -15,6 +15,7 @@ Windows 上按程序和网站自动切换输入法中英文状态的小工具，
   - 显示内容可以是简称（"中"、"英"、"EN"）、输入法名称（"微信输入法 中文"）或两者都有（"中 微信输入法"），也可以给每个状态写自己的文字。还可以在文字前面加上输入法自己的图标，用原来的颜色或和文字同色。
   - 颜色方案有彩色、柔和、跟随系统深浅色、浅色和深色，也可以直接点选一种颜色用在所有状态上。每个状态还能单独选背景色和文字颜色，不受方案影响。
   - 这些都在侧边栏的"外观"页里，改动会马上弹出提示。
+- **自动更新**：在后台下载新版本，校验通过后等电脑空闲 5 分钟再安装并重新启动。可以关掉，也可以在设置页手动检查。
 - **界面语言**：简体中文和英文，默认跟随 Windows，也可以在"设置"页里选，立即生效。输入法的名称来自 Windows，不翻译；状态提示的简称"中""英"在英文界面里也保持不变。
 - **导出和导入**：所有规则和设置存成一个文件。导入前的设置留在 `config.json.before-import`。
 - **设置文件有问题时**：启动时只跳过无效的那几项，其他设置照常使用，并打开窗口说明跳过了什么。原文件留在 `config.json.bad`。
@@ -25,10 +26,23 @@ Windows 上按程序和网站自动切换输入法中英文状态的小工具，
 
 需要 .NET 10 SDK。编译输出在仓库外的 `%USERPROFILE%\ClaudeOutputs-local\build\InputPilot\`。
 
-    pwsh tools\relaunch.ps1                  # 编译 Release 并替换正在运行的实例
+    pwsh tools\relaunch.ps1                  # 编译 Release，装到安装目录并重新启动
     dotnet test tests\InputPilot.Core.Tests  # 单元测试
 
-设置保存在 `%LOCALAPPDATA%\InputPilot\config.json`，错误日志是同目录的 `error.log`。
+设置保存在 `%LOCALAPPDATA%\InputPilot\config.json`，错误日志是同目录的 `error.log`。程序装在 `%LOCALAPPDATA%\Programs\InputPilot`，自动更新和 `relaunch.ps1` 都写到这里。
+
+## 发布和自动更新
+
+    pwsh tools\release.ps1 -NewKey    # 只做一次：在这台电脑上生成签名密钥，公钥写进仓库
+    pwsh tools\release.ps1            # 只打包签名，不发布，用来检查
+    pwsh tools\release.ps1 -Publish   # 打包签名并发布到 GitHub Releases
+
+版本号取自 `InputPilot.csproj`，发布前先改好并合并到 `main`。发布的包自带 .NET 和 Windows App SDK，不需要另外安装。第一次在别的电脑上装，解压后运行 `InputPilot.exe --install`。
+
+- 每个版本有三个文件：`InputPilot-<版本>.zip`、写着版本号和 SHA-256 的 `update.json`、它的签名 `update.json.sig`。程序先用内置公钥核对签名，再核对大小和哈希，都对才解压。版本号也在签名里，旧包不能冒充新版本。
+- 私钥在这台电脑的 Windows 密钥库里，不能导出。丢了就换新密钥，已安装的版本要手动装一次。
+- 仓库是私有的，程序会借用 GitHub CLI 的登录（`gh auth token`）下载，不保存它，只发给 `api.github.com`。仓库公开后不再需要登录。
+- 安装由新版本自己完成：等旧版本退出，换掉安装目录，启动后确认正常。60 秒内没有正常启动就换回旧版本，这个版本不再自动重试。见 `UpdateInstall.cs`。
 
 ## 实机测试
 

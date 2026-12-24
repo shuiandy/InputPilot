@@ -4,7 +4,7 @@ Windows 上按程序、网站和终端里的程序自动切换输入法状态。
 
 ## 结构
 
-- `src/InputPilot.Core`：全部逻辑，不含界面。`Ime` 读写输入法状态，`Input` 键盘钩子、快捷键和英文标点，`Browser` 网址，`Terminal` 终端分屏，`Engine` 决定何时切换，`Config` 设置，`Languages` 界面文字。
+- `src/InputPilot.Core`：全部逻辑，不含界面。`Ime` 读写输入法状态，`Input` 键盘钩子、快捷键和英文标点，`Browser` 网址，`Terminal` 终端分屏，`Engine` 决定何时切换，`Config` 设置，`Update` 下载、校验和替换程序，`Languages` 界面文字。
 - `src/InputPilot`：WinUI 界面、托盘和状态提示。
 - `tests/InputPilot.Core.Tests`：单元测试。
 - `tools/ImeProbe`、`tools/*.ps1`：实机测试和重启脚本。
@@ -20,7 +20,8 @@ Windows 上按程序、网站和终端里的程序自动切换输入法状态。
 - 涉及输入法、按键或标点的改动，单元测试和读回状态都不够，必须用 `ImeProbe` 真的打字验证。README 里列出的做法都来自实测，改掉之前先重测。
 - 实机测试会占用键盘焦点，一次只能跑一个，用 `tools/probe-all.ps1`，它会等电脑空闲。偶发失败要循环量出错率，不能重跑通过就算。
 - 测试用单独的编译目录（`-p:InputPilotBuildRoot=...`）和设置目录（环境变量 `INPUTPILOT_DATA`），不要动正在使用的实例和它的设置。
-- 改完用 `tools/relaunch.ps1` 编译并替换正在运行的实例。从 Claude 桌面应用里运行时，要在它的终端面板里执行，否则设置会写进应用的私有目录。
+- 改完用 `tools/relaunch.ps1` 编译，装到安装目录并重新启动。从 Claude 桌面应用里运行时，要在它的终端面板里执行，否则设置会写进应用的私有目录。
+- 发布用 `tools/release.ps1`，发布前先问 Andy。
 - 键盘钩子里不能做慢操作，不记录按键内容。
 - `.ps1` 文件只用 ASCII。
 - 界面文字不直接写在代码里：在 `src/InputPilot.Core/Languages/` 的每个 JSON 里各加一条，代码用 `Texts.Get("键")`，XAML 用 `{local:Text Key=键}`。

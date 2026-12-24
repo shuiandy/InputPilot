@@ -90,6 +90,9 @@ public sealed record AppConfig
     /// <summary>When returning to a program or site with a rule, prefer the state the user last picked there.</summary>
     public bool RestoreManual { get; init; }
 
+    /// <summary>Look for new versions and install them while nobody uses the PC.</summary>
+    public bool AutoUpdate { get; init; } = true;
+
     public IndicatorPosition Indicator { get; init; } = IndicatorPosition.Caret;
     public IndicatorSize IndicatorSize { get; init; } = IndicatorSize.Medium;
     public IndicatorContent IndicatorContent { get; init; } = IndicatorContent.Short;
