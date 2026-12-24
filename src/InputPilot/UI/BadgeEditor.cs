@@ -21,7 +21,8 @@ public sealed partial class BadgeEditor : StackPanel
     private readonly RadioButtons _part = new() { MaxColumns = 2, ItemsSource = (string[])["背景", "文字"], SelectedIndex = 0 };
     private readonly ColorPicker _picker = new() { IsAlphaEnabled = false, IsMoreButtonVisible = true, IsColorChannelTextInputVisible = false };
     private BadgeColors _colors;
-    private BitmapImage? _icon;
+    private System.Drawing.Bitmap? _icon; // null when it is not shown
+    private bool _tinted;
     private bool _changed, _showing;
 
     public BadgeEditor(InputState state)
@@ -84,12 +85,9 @@ public sealed partial class BadgeEditor : StackPanel
         // Not while the user types: it would move the caret and break off the input method.
         if (_text.FocusState == FocusState.Unfocused && !_pause.IsEnabled) _text.Text = IndicatorPalette.TextOf(_state, config) ?? "";
         _text.PlaceholderText = Labels.Usual(_state, config.IndicatorContent);
-        foreach (var look in new[] { _look, _sample })
-        {
-            Text(look).Text = Labels.Badge(_state, config);
-            Icon(look).Source = config.IndicatorIcon ? _icon ??= LoadIcon() : null;
-            Icon(look).Visibility = Icon(look).Source is null ? Visibility.Collapsed : Visibility.Visible;
-        }
+        _icon = config.IndicatorIcon ? _icon ?? MethodIcon.Load(_state, 48) : null;
+        _tinted = config.IndicatorIconTinted;
+        Text(_look).Text = Text(_sample).Text = Labels.Badge(_state, config);
         Paint(_look, Current(config));
     }
 
@@ -132,10 +130,8 @@ public sealed partial class BadgeEditor : StackPanel
     private static Image Icon(Border look) => (Image)((StackPanel)look.Child).Children[0];
     private static TextBlock Text(Border look) => (TextBlock)((StackPanel)look.Child).Children[1];
 
-    private BitmapImage? LoadIcon()
+    private static BitmapImage ImageOf(System.Drawing.Bitmap icon)
     {
-        using var icon = MethodIcon.Load(_state, 48);
-        if (icon is null) return null;
         using var png = new MemoryStream();
         icon.Save(png, System.Drawing.Imaging.ImageFormat.Png);
         png.Position = 0;
@@ -144,11 +140,14 @@ public sealed partial class BadgeEditor : StackPanel
         return image;
     }
 
-    private static void Paint(Border look, BadgeColors colors)
+    private void Paint(Border look, BadgeColors colors)
     {
         look.Background = Brush(colors.Back);
         look.BorderBrush = Brush(colors.Border ?? System.Drawing.Color.Transparent);
         Text(look).Foreground = Brush(colors.Text);
+        using var tinted = _icon is not null && _tinted ? MethodIcon.Tinted(_icon, colors.Text) : null;
+        Icon(look).Source = _icon is null ? null : ImageOf(tinted ?? _icon);
+        Icon(look).Visibility = _icon is null ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private static SolidColorBrush Brush(System.Drawing.Color c) => new(Windows.UI.Color.FromArgb(c.A, c.R, c.G, c.B));

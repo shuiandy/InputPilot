@@ -28,6 +28,7 @@ public sealed partial class SettingsPage : Page
         IndicatorChoice.ItemsSource = Positions.Select(p => p.Name).ToList();
         SizeChoice.ItemsSource = (string[])["小", "中", "大"];
         ContentChoice.ItemsSource = Enum.GetValues<IndicatorContent>().Select(c => Labels.Usual(_states.FirstOrDefault(InputState.Chinese), c)).ToList(); // shown by example
+        IconChoice.ItemsSource = (string[])["不显示", "原来的颜色", "和文字同色"];
         SchemeChoice.ItemsSource = (string[])["彩色", "柔和", "跟随系统深浅色", "浅色", "深色"]; // in the order of IndicatorScheme
         Version.Text = $"InputPilot {typeof(App).Assembly.GetName().Version?.ToString(3)}，编译于 {File.GetLastWriteTime(typeof(App).Assembly.Location):yyyy-MM-dd HH:mm}";
         _actions =
@@ -64,7 +65,7 @@ public sealed partial class SettingsPage : Page
         AlwaysSwitch.IsOn = config.IndicatorAlways;
         CapsSwitch.IsOn = config.ShowCapsLock;
         ContentChoice.SelectedIndex = (int)config.IndicatorContent;
-        IconSwitch.IsOn = config.IndicatorIcon;
+        IconChoice.SelectedIndex = !config.IndicatorIcon ? 0 : config.IndicatorIconTinted ? 2 : 1;
         SchemeChoice.SelectedIndex = (int)config.IndicatorScheme;
         SizeCard.IsEnabled = ContentCard.IsEnabled = IconCard.IsEnabled = SchemeCard.IsEnabled = AlwaysCard.IsEnabled = CapsCard.IsEnabled = config.Indicator != IndicatorPosition.Off;
         foreach (SettingsCard card in Looks.Children)
@@ -122,10 +123,10 @@ public sealed partial class SettingsPage : Page
         App.Current.PreviewIndicator(InputState.Chinese);
     }
 
-    private void Icon_Toggled(object sender, RoutedEventArgs e)
+    private void Icon_Changed(object sender, SelectionChangedEventArgs e)
     {
-        if (_loading) return;
-        _config.Update(c => c with { IndicatorIcon = IconSwitch.IsOn });
+        if (_loading || IconChoice.SelectedIndex < 0) return;
+        _config.Update(c => c with { IndicatorIcon = IconChoice.SelectedIndex > 0, IndicatorIconTinted = IconChoice.SelectedIndex == 2 });
         App.Current.PreviewIndicator(_states.FirstOrDefault(s => Labels.MethodOf(s) is not null, InputState.Chinese));
     }
 

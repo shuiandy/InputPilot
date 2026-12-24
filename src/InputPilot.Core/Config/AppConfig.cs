@@ -81,6 +81,9 @@ public sealed record AppConfig
 
     /// <summary>Also show the input method's icon. It is the same in both modes, so it never replaces the text.</summary>
     public bool IndicatorIcon { get; init; }
+
+    /// <summary>Show the icon in the color of the text instead of its own colors.</summary>
+    public bool IndicatorIconTinted { get; init; }
     public IndicatorScheme IndicatorScheme { get; init; } = IndicatorScheme.Colorful;
     public IReadOnlyList<StateColor> IndicatorColors { get; init; } = [];
     public IReadOnlyList<StateText> IndicatorTexts { get; init; } = [];

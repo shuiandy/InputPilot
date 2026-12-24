@@ -648,6 +648,19 @@ public class IndicatorTests
     }
 
     [Fact]
+    public void Tinted_icon_keeps_its_ground_and_cuts_the_sign_out()
+    {
+        const int Green = unchecked((int)0xFF07C160), White = -1, Clear = 0, Edge = 0x4007C160;
+        int[] tile = [Clear, Edge, Green, Green, Green, White];
+        IconTint.Apply(tile, Color.FromArgb(1, 2, 3));
+        Assert.Equal([0x00010203, 0x40010203, unchecked((int)0xFF010203), unchecked((int)0xFF010203), unchecked((int)0xFF010203), 0x00010203], tile);
+        int[] plain = [Clear, White, White]; // a sign without a ground stays whole
+        IconTint.Apply(plain, Color.Black);
+        Assert.Equal([0, unchecked((int)0xFF000000), unchecked((int)0xFF000000)], plain);
+        IconTint.Apply([Clear], Color.Black);
+    }
+
+    [Fact]
     public void Only_the_system_scheme_follows_windows()
     {
         foreach (var scheme in Enum.GetValues<IndicatorScheme>())
