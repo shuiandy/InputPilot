@@ -16,6 +16,9 @@ public enum IndicatorSize { Small, Medium, Large }
 /// <param name="TextColor">Null means black or white, whichever can be read.</param>
 public sealed record StateColor(InputState State, string Color, string? TextColor = null);
 
+/// <summary>As in <see cref="StateColor"/>, for all states.</summary>
+public sealed record ColorPair(string Color, string? TextColor = null);
+
 /// <summary>The user's own text on the indicator, in place of the usual one.</summary>
 public sealed record StateText(InputState State, string Text);
 
@@ -85,6 +88,7 @@ public sealed record AppConfig
     /// <summary>Show the icon in the color of the text instead of its own colors.</summary>
     public bool IndicatorIconTinted { get; init; }
     public IndicatorScheme IndicatorScheme { get; init; } = IndicatorScheme.Colorful;
+    public ColorPair? IndicatorCustom { get; init; }
     public IReadOnlyList<StateColor> IndicatorColors { get; init; } = [];
     public IReadOnlyList<StateText> IndicatorTexts { get; init; } = [];
 
@@ -150,6 +154,13 @@ public sealed class ConfigStore
 
     public void SetAppIndicator(string process, string name, bool hide) =>
         ChangeApp(process, rule => OrNothing((rule ?? new AppRule(process, name, InputState.Unknown)) with { HideIndicator = hide }));
+
+    /// <summary>Uses these colors for all states, except those with colors of their own.</summary>
+    public void SetIndicatorCustom(BadgeColors colors) => Update(c => c with
+    {
+        IndicatorScheme = IndicatorScheme.Custom,
+        IndicatorCustom = new ColorPair(IndicatorPalette.Hex(colors.Back), IndicatorPalette.Hex(colors.Text)),
+    });
 
     /// <summary>Null goes back to the color scheme, also where the colors were chosen for the language as a whole.</summary>
     public void SetIndicatorColors(InputState state, BadgeColors? colors) => Update(c => c with

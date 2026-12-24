@@ -50,6 +50,7 @@ public sealed partial class MainWindow : Window
         {
             "sites" => typeof(SitesPage),
             "terminal" => typeof(TerminalPage),
+            "appearance" => typeof(AppearancePage),
             "settings" => typeof(SettingsPage),
             _ => typeof(AppsPage),
         });
