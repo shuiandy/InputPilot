@@ -17,7 +17,7 @@ public static IntPtr Find(string c,int pid){IntPtr h=IntPtr.Zero;while((h=FindWi
 $A=[Windows.Automation.AutomationElement]; $any=[Windows.Automation.Condition]::TrueCondition
 $texts=@{}; foreach($f in Get-ChildItem "$PSScriptRoot\..\src\InputPilot.Core\Languages\*.json"){ $texts[$f.BaseName]=Get-Content $f -Raw -Encoding utf8 | ConvertFrom-Json }
 $data=Join-Path $Out 'data'; New-Item -ItemType Directory -Force $data | Out-Null
-'{"Enabled":false,"Language":"zh-Hans","Apps":[{"Process":"chrome.exe","Name":"Google Chrome","State":"Chinese"}],"Sites":[{"Pattern":"github.com","State":"English"}],"Terminal":[{"Program":"pwsh","State":"English"}]}' | Set-Content "$data\config.json"
+'{"Enabled":false,"Language":"zh-Hans","Apps":[{"Process":"chrome.exe","Name":"Google Chrome","State":"Chinese"},{"Process":"bad.exe","Name":"Bad","State":"Nonsense"}],"Sites":[{"Pattern":"github.com","State":"English"}],"Terminal":[{"Program":"pwsh","State":"English"}]}' | Set-Content "$data\config.json"
 Remove-Item "$data\error.log" -ErrorAction SilentlyContinue
 $env:INPUTPILOT_DATA=$data
 $script:bad=0
@@ -45,6 +45,8 @@ try {
    $names=@(All $root | ForEach-Object {$_.Current.Name})
    Check "$code settings page changed at once" ($names -contains $t.'settings.startup')
   }
+  $names=@(All $root | ForEach-Object {$_.Current.Name})
+  Check "$code warning about the invalid rule" (@($names | Where-Object {$_ -like "*$($t.'problem.title')*"}).Count -gt 0)
   for($i=0;$i -lt 5;$i++){
    Open $i; Shot $h "$code-$($pages[$i])"
    $names=@(All $root | ForEach-Object {$_.Current.Name})

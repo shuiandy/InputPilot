@@ -26,7 +26,7 @@ public static int Tray(IntPtr h){var i=new ID{h=h,id=1};i.cb=Marshal.SizeOf(i);R
 [void][W]::SetProcessDpiAwarenessContext([IntPtr]-4)
 $A=[Windows.Automation.AutomationElement]
 $data=Join-Path $Out 'data'; New-Item -ItemType Directory -Force $data | Out-Null
-'{"Enabled":false,"Language":"zh-Hans","Apps":[{"Process":"chrome.exe","Name":"Google Chrome","State":"Chinese","EnglishPunctuation":true},{"Process":"notrunning.exe","Name":"Not running","State":"English"}],"Sites":[{"Pattern":"github.com","State":"English"}]}' | Set-Content "$data\config.json"
+'{"Enabled":false,"Language":"zh-Hans","Apps":[{"Process":"chrome.exe","Name":"Google Chrome","State":"Chinese","EnglishPunctuation":true},{"Process":"bad.exe","Name":"Bad","State":"Nonsense"},{"Process":"notrunning.exe","Name":"Not running","State":"English"}],"Sites":[{"Pattern":"github.com","State":"English"}]}' | Set-Content "$data\config.json"
 Remove-Item "$data\error.log" -ErrorAction SilentlyContinue
 $env:INPUTPILOT_DATA=$data
 $script:bad=0; $script:total=0
@@ -48,6 +48,7 @@ try {
  Check "tray icon registered (hwnd $tray, result 0x$($rect.ToString('X')))" ($tray -ne 0 -and $rect -ge 0)
  Shot $h 'apps'
  $root=$A::FromHandle($h)
+ Check 'the invalid rule is named, the others are there' (@(All $root | Where-Object {$_.Current.Name -match 'Apps\[1\]'}).Count -gt 0 -and @(All $root | Where-Object {$_.Current.Name -eq 'Not running'}).Count -gt 0)
  $add=All $root | Where-Object {$_.Current.ClassName -eq 'Button' -and $_.Current.Name -eq "$([char]0x6DFB)$([char]0x52A0)$([char]0x7A0B)$([char]0x5E8F)"} | Select-Object -First 1
  $add.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep 1
  $mine=New-Object Windows.Automation.PropertyCondition ($A::ProcessIdProperty),($p.Id)

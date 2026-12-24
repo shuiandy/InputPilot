@@ -17,6 +17,7 @@ Windows 上按程序和网站自动切换输入法中英文状态的小工具，
   - 这些都在侧边栏的"外观"页里，改动会马上弹出提示。
 - **界面语言**：简体中文和英文，默认跟随 Windows，也可以在"设置"页里选，立即生效。输入法的名称来自 Windows，不翻译；状态提示的简称"中""英"在英文界面里也保持不变。
 - **导出和导入**：所有规则和设置存成一个文件。导入前的设置留在 `config.json.before-import`。
+- **设置文件有问题时**：启动时只跳过无效的那几项，其他设置照常使用，并打开窗口说明跳过了什么。原文件留在 `config.json.bad`。
 
 可选的状态来自检测到的输入法，没装的不列出：中文输入法有"中文"和"英文"两种（如"微信输入法 中文"），英文键盘和其他语言各算一种。同一语言启用了多个输入法时，每个都单独列出。
 
@@ -38,6 +39,7 @@ Windows 上按程序和网站自动切换输入法中英文状态的小工具，
     ImeProbe features methods         # 同一语言的两个中文输入法之间切换，需要微信输入法和另一个都已启用
     ImeProbe features taps            # 单按、双击修饰键，轮换，大写锁定
     ImeProbe features fast            # 极快连打 60 次，标点顺序不能错
+    ImeProbe features focus           # 切到窗口后焦点马上又变，状态提示也要显示
     ImeProbe features firefox         # Firefox 里的英文标点
     ImeProbe cold                     # 刚启动的程序里第一次切换后立刻打字
     ImeProbe terminal panes           # 终端规则；single 测启动和退出程序

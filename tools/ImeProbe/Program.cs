@@ -7,6 +7,7 @@ using InputPilot.Core.Interop;
 
 if (InputPilot.Core.Terminal.ConsoleScreens.RunIfRequested(args)) return 0;
 if (args is ["window"]) { EngineProbe.HostWindow(); return 0; }
+if (args is ["restless"]) { EngineProbe.RestlessWindow(); return 0; }
 if (args.Contains("pinyin")) // any part, with Microsoft Pinyin while another Chinese input method is turned on too
 {
     args = [.. args.Where(a => a != "pinyin")];

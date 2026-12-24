@@ -3,6 +3,11 @@
 
   "list.separator": ", ",
 
+  "problem.title": "Problem with the settings file",
+  "problem.unreadable": "The file could not be read, so the default settings are in use. The original was saved as config.json.bad.",
+  "problem.skipped": "These entries are not valid and were skipped; all other settings are in use: {0}. The original was saved as config.json.bad.",
+  "problem.skippedMany": "{1} entries are not valid and were skipped; all other settings are in use: {0} and more. The original was saved as config.json.bad.",
+
   "common.on": "On",
   "common.off": "Off",
   "common.rules": "Rules",

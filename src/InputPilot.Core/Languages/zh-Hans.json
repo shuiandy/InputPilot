@@ -3,6 +3,11 @@
 
   "list.separator": "、",
 
+  "problem.title": "设置文件有问题",
+  "problem.unreadable": "文件无法读取，已恢复默认设置。原文件保存为 config.json.bad。",
+  "problem.skipped": "这些项无效，已跳过，其他设置照常使用：{0}。原文件保存为 config.json.bad。",
+  "problem.skippedMany": "这些项无效，已跳过，其他设置照常使用：{0} 等 {1} 项。原文件保存为 config.json.bad。",
+
   "common.on": "开",
   "common.off": "关",
   "common.rules": "规则",

@@ -22,6 +22,27 @@ static class EngineProbe
         Application.Run(form);
     }
 
+    /// <summary>Two text boxes. Each time the window comes to the front, the focus moves to the other one a little later.</summary>
+    public static void RestlessWindow()
+    {
+        var form = new Form { Text = "IPR:", Width = 500, Height = 200, StartPosition = FormStartPosition.CenterScreen };
+        var boxes = new[] { new TextBox { Dock = DockStyle.Top }, new TextBox { Dock = DockStyle.Bottom } };
+        form.Controls.AddRange(boxes);
+        int times = 0;
+        form.Activated += (_, _) =>
+        {
+            int delay = times++ % 60;
+            var next = boxes[times % 2];
+            new Thread(() =>
+            {
+                var clock = Stopwatch.StartNew();
+                while (clock.ElapsedMilliseconds < delay) Thread.SpinWait(50); // Sleep is too coarse to hit every moment
+                form.BeginInvoke(() => next.Focus());
+            }) { IsBackground = true }.Start();
+        };
+        Application.Run(form);
+    }
+
     public static bool Run(string dir, int cycles, string chrome)
     {
         if (!File.Exists(chrome)) { Console.WriteLine($"{chrome} is missing"); return false; }
