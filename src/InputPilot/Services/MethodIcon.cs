@@ -1,5 +1,7 @@
 using System.Drawing;
+using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
+using InputPilot.Core.Config;
 using InputPilot.Core.Ime;
 using Microsoft.Win32;
 
@@ -24,6 +26,22 @@ public static class MethodIcon
             return icon.ToBitmap();
         }
         finally { DestroyIcon(icons[0]); }
+    }
+
+    /// <summary>A copy in one color.</summary>
+    public static Bitmap Tinted(Bitmap icon, Color color)
+    {
+        var area = new Rectangle(0, 0, icon.Width, icon.Height);
+        var pixels = new int[area.Width * area.Height];
+        var data = icon.LockBits(area, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb); // four bytes a pixel, so rows have no padding
+        Marshal.Copy(data.Scan0, pixels, 0, pixels.Length);
+        icon.UnlockBits(data);
+        IconTint.Apply(pixels, color);
+        var result = new Bitmap(area.Width, area.Height, PixelFormat.Format32bppArgb);
+        data = result.LockBits(area, ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
+        Marshal.Copy(pixels, 0, data.Scan0, pixels.Length);
+        result.UnlockBits(data);
+        return result;
     }
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]

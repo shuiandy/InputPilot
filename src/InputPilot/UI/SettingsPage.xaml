@@ -29,7 +29,7 @@
                 <ComboBox x:Name="ContentChoice" MinWidth="140" SelectionChanged="Content_Changed" AutomationProperties.Name="状态提示的显示内容"/>
             </controls:SettingsCard>
             <controls:SettingsCard x:Name="IconCard" Header="输入法图标" Description="显示在文字前面。单独的键盘没有图标">
-                <ToggleSwitch x:Name="IconSwitch" Toggled="Icon_Toggled" AutomationProperties.Name="状态提示显示输入法图标"/>
+                <ComboBox x:Name="IconChoice" MinWidth="140" SelectionChanged="Icon_Changed" AutomationProperties.Name="状态提示的输入法图标"/>
             </controls:SettingsCard>
             <controls:SettingsCard x:Name="SchemeCard" Header="颜色方案" Description="下面单独选过颜色的状态不受影响">
                 <ComboBox x:Name="SchemeChoice" MinWidth="140" SelectionChanged="Scheme_Changed" AutomationProperties.Name="状态提示的颜色方案"/>

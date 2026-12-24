@@ -103,7 +103,9 @@ public sealed class Indicator : Win32Window
         var at = Place(place.Anchor, place.Position, _size, dpi, Monitor(badge.Window).Work);
         if (redraw)
         {
-            using var picture = Render(text, IndicatorPalette.Of(badge.State, config, dark), scale, _size, icon);
+            var colors = IndicatorPalette.Of(badge.State, config, dark);
+            using var tinted = icon is not null && config.IndicatorIconTinted ? MethodIcon.Tinted(icon, colors.Text) : null;
+            using var picture = Render(text, colors, scale, _size, tinted ?? icon);
             Present(picture, at);
             _drawn = (badge, config, dark, scale);
         }
