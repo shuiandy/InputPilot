@@ -7,6 +7,13 @@ public static class Startup
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run", Name = "InputPilot";
     private static string Command => $"\"{Environment.ProcessPath}\" --minimized";
 
+    /// <summary>After the program moved to the installed folder, starts that copy at logon instead of the old one.</summary>
+    public static void FollowMove()
+    {
+        using var key = Registry.CurrentUser.OpenSubKey(RunKey);
+        if (key?.GetValue(Name) is string && !Enabled) Enabled = true;
+    }
+
     public static bool Enabled
     {
         get

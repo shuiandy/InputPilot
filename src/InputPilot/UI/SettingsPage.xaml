@@ -40,6 +40,13 @@
                 </StackPanel>
             </controls:SettingsCard>
             <InfoBar x:Name="BackupResult" IsOpen="False"/>
+            <TextBlock Text="{local:Text Key=update.title}" Style="{StaticResource SectionTextStyle}"/>
+            <controls:SettingsCard Header="{local:Text Key=update.auto}" Description="{local:Text Key=update.autoDetail}">
+                <ToggleSwitch x:Name="UpdateSwitch" OnContent="{local:Text Key=common.on}" OffContent="{local:Text Key=common.off}" Toggled="Update_Toggled" AutomationProperties.Name="{local:Text Key=update.auto}"/>
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Name="UpdateCard" Header="{local:Text Key=update.check}" Description=" ">
+                <Button x:Name="UpdateButton" Content="{local:Text Key=update.check}" Click="Update_Click"/>
+            </controls:SettingsCard>
             <TextBlock x:Name="Version" Margin="1,16,0,0" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
         </StackPanel>
     </ScrollViewer>

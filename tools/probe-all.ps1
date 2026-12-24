@@ -6,6 +6,7 @@ Add-Type 'using System;using System.Runtime.InteropServices;public static class 
 $probe = (Get-ChildItem "$BuildRoot\ImeProbe\bin" -Recurse -Filter ImeProbe.exe | Select-Object -First 1).FullName
 $app = if ($Parts -contains 'ui') { (Get-ChildItem "$BuildRoot\InputPilot\bin" -Recurse -Filter InputPilot.exe | Select-Object -First 1).FullName }
 $release = Join-Path (& dotnet msbuild "$PSScriptRoot\..\src\InputPilot\InputPilot.csproj" -nologo -p:Configuration=Release -getProperty:TargetDir).Trim() 'InputPilot.exe'
+$installed = Join-Path $env:LOCALAPPDATA 'Programs\InputPilot\InputPilot.exe'
 $out = Join-Path $BuildRoot 'ui-test'; New-Item -ItemType Directory -Force $out | Out-Null
 $until = (Get-Date).AddMinutes($Minutes); $failed = @()
 foreach ($part in $Parts) {
@@ -14,7 +15,7 @@ foreach ($part in $Parts) {
     while ([Idle]::Ms() -lt 15000 -and (Get-Date) -lt $until) { Start-Sleep 1 }
     if ((Get-Date) -ge $until) { break }
     $running = @(Get-Process InputPilot -ErrorAction SilentlyContinue)
-    if ($running | Where-Object Path -ne $release) { throw 'Another InputPilot build is running. Leaving it untouched.' }
+    if ($running | Where-Object Path -notin $release, $installed) { throw 'Another InputPilot build is running. Leaving it untouched.' }
     $paused = @($running | ForEach-Object { $_.Path; Stop-Process -Id $_.Id })
     try {
       if ($part -eq 'ui') { $text = & pwsh -NoProfile -File "$PSScriptRoot\ui-check.ps1" -Exe $app -Out $out -Probe $probe 2>&1 | Out-String }

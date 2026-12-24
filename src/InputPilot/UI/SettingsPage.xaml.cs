@@ -35,8 +35,8 @@ public sealed partial class SettingsPage : Page
         foreach (var (action, name, detail) in _actions)
             Shortcuts.Children.Add(new SettingsCard { Header = name, Description = detail, Content = new ShortcutBox(action, name) });
         var hotkeys = App.Current.Hotkeys;
-        Loaded += (_, _) => { _config.Changed += OnConfig; hotkeys.Registered += OnConfig; Refresh(); };
-        Unloaded += (_, _) => { _config.Changed -= OnConfig; hotkeys.Registered -= OnConfig; };
+        Loaded += (_, _) => { _config.Changed += OnConfig; hotkeys.Registered += OnConfig; App.Current.Updates.Changed += OnConfig; Refresh(); };
+        Unloaded += (_, _) => { _config.Changed -= OnConfig; hotkeys.Registered -= OnConfig; App.Current.Updates.Changed -= OnConfig; };
     }
 
     private void OnConfig() => DispatcherQueue.TryEnqueue(Refresh);
@@ -49,6 +49,8 @@ public sealed partial class SettingsPage : Page
         DetectedCard.Description = Labels.Detected() is { Length: > 0 } found ? found : Texts.Get("settings.noneDetected");
         RestoreSwitch.IsOn = config.RestoreManual;
         StartupSwitch.IsOn = Startup.Enabled;
+        UpdateSwitch.IsOn = config.AutoUpdate;
+        ShowUpdate(App.Current.Updates.Status);
         LanguageChoice.SelectedIndex = 1 + Texts.Available.ToList().FindIndex(l => l.Code.Equals(config.Language, StringComparison.OrdinalIgnoreCase));
         CycleButton.Content = config.Cycle.Count == 0 ? Texts.Get("settings.cycleNone") : Texts.List(Labels.Names(config.Cycle));
         for (int i = 0; i < _actions.Length; i++)
@@ -76,6 +78,32 @@ public sealed partial class SettingsPage : Page
     private void Enabled_Toggled(object sender, RoutedEventArgs e) { if (!_loading) _config.Update(c => c with { Enabled = EnabledSwitch.IsOn }); }
     private void Restore_Toggled(object sender, RoutedEventArgs e) { if (!_loading) _config.Update(c => c with { RestoreManual = RestoreSwitch.IsOn }); }
     private void Startup_Toggled(object sender, RoutedEventArgs e) { if (!_loading) Startup.Enabled = StartupSwitch.IsOn; }
+    private void Update_Toggled(object sender, RoutedEventArgs e) { if (!_loading) _config.Update(c => c with { AutoUpdate = UpdateSwitch.IsOn }); }
+
+    private void ShowUpdate(UpdateStatus update)
+    {
+        UpdateCard.Description = update.Step switch
+        {
+            UpdateStep.Checking => Texts.Get("update.checking"),
+            UpdateStep.Downloading => Texts.Get("update.downloading", update.Version),
+            UpdateStep.Ready => Texts.Get("update.ready", update.Version),
+            UpdateStep.Current => Texts.Get("update.current"),
+            UpdateStep.NoAccess => Texts.Get("update.noAccess"),
+            UpdateStep.Rejected => Texts.Get("update.rejected"),
+            UpdateStep.Failed => Texts.Get("update.failed"),
+            UpdateStep.NotSupported => Texts.Get("update.notSupported"),
+            _ => update.RolledBack is { } version ? Texts.Get("update.rolledBack", version) : Texts.Get("update.never"),
+        };
+        UpdateButton.Content = update.Step == UpdateStep.Ready ? Texts.Get("update.restart") : Texts.Get("update.check");
+        UpdateButton.IsEnabled = update.Step is not (UpdateStep.Checking or UpdateStep.Downloading or UpdateStep.NotSupported);
+    }
+
+    private async void Update_Click(object sender, RoutedEventArgs e)
+    {
+        if (App.Current.Updates.Status.Step == UpdateStep.Ready) App.Current.InstallUpdate(minimized: false);
+        else await App.Current.Updates.CheckAsync();
+    }
+
     private void Language_Changed(object sender, SelectionChangedEventArgs e)
     {
         int index = LanguageChoice.SelectedIndex;
