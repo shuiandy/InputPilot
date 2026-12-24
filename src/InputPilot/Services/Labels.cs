@@ -55,6 +55,15 @@ public static class Labels
         return methods.Count switch { 0 => language == 0x04 ? "中文输入法" : null, 1 => methods[0].Name, _ => "当前输入法" };
     }
 
+    /// <summary>The input method a state belongs to; null for a plain keyboard, or when several could be meant.</summary>
+    public static MethodId? MethodOf(InputState state)
+    {
+        if (state.Method() is { } id) return id;
+        int? language = state is InputState.Chinese or InputState.English ? 0x04 : state.Language();
+        var methods = InputMethods.Enabled().Where(m => language == 0x04 ? (m.Id.Language & 0x3FF) == 0x04 : m.Id.Language == language).ToList();
+        return methods.Count == 1 ? methods[0].Id : null;
+    }
+
     private static string KeyboardName(int language) => (Culture(language)?.DisplayName ?? $"0x{language:X4}") + "键盘";
 
     /// <summary>What fits on the badge.</summary>

@@ -106,6 +106,8 @@ try {
  Check "badge shows the name, $width wide" ($width -gt 60 -and (Config).IndicatorContent -eq 'Name')
  Pick $combo[3] 4; Snap 'dark'
  Check "dark scheme ($middle)" ($middle -eq 'ff2b2b2b' -and (Config).IndicatorScheme -eq 'Dark')
+ $plain=$width; $icon=@(All $root | Where-Object {$_.Current.ClassName -eq 'ToggleSwitch'})[3]; $icon.GetCurrentPattern($toggle).Toggle(); Start-Sleep -Milliseconds 300; Snap 'icon'
+ Check "icon is shown, $($width-$plain) wider" ($width -gt $plain -and (Config).IndicatorIcon -eq $true)
  $own=All $root | Where-Object {$_.Current.ClassName -eq 'TextBox'} | Select-Object -First 1
  $own.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue('Hello'); Start-Sleep -Milliseconds 700; Snap 'own'
  Check 'own text is saved' (@((Config).IndicatorTexts)[0].Text -eq 'Hello')
@@ -136,7 +138,7 @@ try {
  Shot $h 'settings-end'
  if($Probe){
   $combo=@(All $root | Where-Object {$_.Current.ClassName -eq 'ComboBox'}); Pick $combo[0] 4
-  $always=@(All $root | Where-Object {$_.Current.ClassName -eq 'ToggleSwitch'})[3]; $always.GetCurrentPattern($toggle).Toggle(); Start-Sleep 1
+  $always=@(All $root | Where-Object {$_.Current.ClassName -eq 'ToggleSwitch'})[4]; $always.GetCurrentPattern($toggle).Toggle(); Start-Sleep 1
   Check 'always showing is saved' ((Config).IndicatorAlways -eq $true)
   $other=Start-Process $Probe 'window' -PassThru
   try {
