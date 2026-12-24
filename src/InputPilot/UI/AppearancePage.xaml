@@ -6,41 +6,41 @@
     xmlns:local="using:InputPilot.UI">
     <ScrollViewer>
         <StackPanel Padding="28,12,28,28" MaxWidth="900" Spacing="4">
-            <TextBlock Text="外观" Style="{StaticResource TitleTextBlockStyle}"/>
-            <TextBlock Text="切换程序或输入状态时短暂显示的提示" Margin="0,0,0,12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+            <TextBlock Text="{local:Text Key=appearance.title}" Style="{StaticResource TitleTextBlockStyle}"/>
+            <TextBlock Text="{local:Text Key=appearance.intro}" Margin="0,0,0,12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
             <Border Padding="16" CornerRadius="{StaticResource ControlCornerRadius}" BorderThickness="1"
                     Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
                 <local:FlowPanel x:Name="Preview" HorizontalAlignment="Center" Spacing="12" MinHeight="40"/>
             </Border>
 
-            <TextBlock Text="颜色" Style="{StaticResource SectionTextStyle}"/>
-            <controls:SettingsCard x:Name="SchemeCard" Header="颜色方案">
-                <ComboBox x:Name="SchemeChoice" MinWidth="140" SelectionChanged="Scheme_Changed" AutomationProperties.Name="状态提示的颜色方案"/>
+            <TextBlock Text="{local:Text Key=appearance.colors}" Style="{StaticResource SectionTextStyle}"/>
+            <controls:SettingsCard x:Name="SchemeCard" Header="{local:Text Key=appearance.scheme}">
+                <ComboBox x:Name="SchemeChoice" MinWidth="140" SelectionChanged="Scheme_Changed" AutomationProperties.Name="{local:Text Key=appearance.schemeName}"/>
             </controls:SettingsCard>
-            <controls:SettingsCard x:Name="OwnCard" Header="自己选颜色" Description="点一下，所有状态都用这个颜色" ContentAlignment="Vertical" HorizontalContentAlignment="Left"/>
+            <controls:SettingsCard x:Name="OwnCard" Header="{local:Text Key=appearance.own}" Description="{local:Text Key=appearance.ownDetail}" ContentAlignment="Vertical" HorizontalContentAlignment="Left"/>
 
-            <TextBlock Text="显示" Style="{StaticResource SectionTextStyle}"/>
-            <controls:SettingsCard x:Name="ContentCard" Header="显示内容">
-                <ComboBox x:Name="ContentChoice" MinWidth="140" SelectionChanged="Content_Changed" AutomationProperties.Name="状态提示的显示内容"/>
+            <TextBlock Text="{local:Text Key=appearance.display}" Style="{StaticResource SectionTextStyle}"/>
+            <controls:SettingsCard x:Name="ContentCard" Header="{local:Text Key=appearance.content}">
+                <ComboBox x:Name="ContentChoice" MinWidth="140" SelectionChanged="Content_Changed" AutomationProperties.Name="{local:Text Key=appearance.contentName}"/>
             </controls:SettingsCard>
-            <controls:SettingsCard x:Name="IconCard" Header="输入法图标" Description="显示在文字前面。单独的键盘没有图标">
-                <ComboBox x:Name="IconChoice" MinWidth="140" SelectionChanged="Icon_Changed" AutomationProperties.Name="状态提示的输入法图标"/>
+            <controls:SettingsCard x:Name="IconCard" Header="{local:Text Key=appearance.icon}" Description="{local:Text Key=appearance.iconDetail}">
+                <ComboBox x:Name="IconChoice" MinWidth="140" SelectionChanged="Icon_Changed" AutomationProperties.Name="{local:Text Key=appearance.iconName}"/>
             </controls:SettingsCard>
-            <controls:SettingsCard Header="位置" Description="找不到光标时改在窗口底部">
-                <ComboBox x:Name="PositionChoice" MinWidth="140" SelectionChanged="Position_Changed" AutomationProperties.Name="状态提示位置"/>
+            <controls:SettingsCard Header="{local:Text Key=appearance.position}" Description="{local:Text Key=appearance.positionDetail}">
+                <ComboBox x:Name="PositionChoice" MinWidth="140" SelectionChanged="Position_Changed" AutomationProperties.Name="{local:Text Key=appearance.positionName}"/>
             </controls:SettingsCard>
-            <controls:SettingsCard x:Name="SizeCard" Header="大小">
-                <ComboBox x:Name="SizeChoice" MinWidth="140" SelectionChanged="Size_Changed" AutomationProperties.Name="状态提示大小"/>
+            <controls:SettingsCard x:Name="SizeCard" Header="{local:Text Key=appearance.size}">
+                <ComboBox x:Name="SizeChoice" MinWidth="140" SelectionChanged="Size_Changed" AutomationProperties.Name="{local:Text Key=appearance.sizeName}"/>
             </controls:SettingsCard>
-            <controls:SettingsCard x:Name="AlwaysCard" Header="一直显示" Description="不自动消失，全屏时隐藏">
-                <ToggleSwitch x:Name="AlwaysSwitch" Toggled="Always_Toggled" AutomationProperties.Name="一直显示状态提示"/>
+            <controls:SettingsCard x:Name="AlwaysCard" Header="{local:Text Key=appearance.always}" Description="{local:Text Key=appearance.alwaysDetail}">
+                <ToggleSwitch x:Name="AlwaysSwitch" Toggled="Always_Toggled" AutomationProperties.Name="{local:Text Key=appearance.alwaysName}"/>
             </controls:SettingsCard>
-            <controls:SettingsCard x:Name="CapsCard" Header="大写锁定提示" Description="按 Caps Lock 时显示已开启或已关闭">
-                <ToggleSwitch x:Name="CapsSwitch" Toggled="Caps_Toggled" AutomationProperties.Name="大写锁定提示"/>
+            <controls:SettingsCard x:Name="CapsCard" Header="{local:Text Key=appearance.caps}" Description="{local:Text Key=appearance.capsDetail}">
+                <ToggleSwitch x:Name="CapsSwitch" Toggled="Caps_Toggled" AutomationProperties.Name="{local:Text Key=appearance.caps}"/>
             </controls:SettingsCard>
 
-            <TextBlock Text="单独设置某个状态" Style="{StaticResource SectionTextStyle}"/>
-            <TextBlock Text="文字留空时按“显示内容”显示。这里选过的颜色不受颜色方案影响。" Margin="1,0,0,4" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+            <TextBlock Text="{local:Text Key=appearance.each}" Style="{StaticResource SectionTextStyle}"/>
+            <TextBlock Text="{local:Text Key=appearance.eachDetail}" Margin="1,0,0,4" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
             <StackPanel x:Name="Looks" Spacing="4"/>
         </StackPanel>
     </ScrollViewer>

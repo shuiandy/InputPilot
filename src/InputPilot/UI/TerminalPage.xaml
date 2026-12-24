@@ -6,31 +6,31 @@
     xmlns:local="using:InputPilot.UI">
     <ScrollViewer>
         <StackPanel Padding="28,12,28,28" MaxWidth="900">
-            <TextBlock Text="终端" Style="{StaticResource TitleTextBlockStyle}"/>
-            <TextBlock Text="按终端里正在运行的程序切换输入状态，优先于终端本身的程序规则。支持 Windows Terminal 的标签和分屏；WSL 和 SSH 里面运行的程序无法识别。"
+            <TextBlock Text="{local:Text Key=terminal.title}" Style="{StaticResource TitleTextBlockStyle}"/>
+            <TextBlock Text="{local:Text Key=terminal.intro}"
                        TextWrapping="Wrap" Margin="0,4,0,0" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
 
-            <TextBlock Text="添加程序" Style="{StaticResource SectionTextStyle}"/>
+            <TextBlock Text="{local:Text Key=terminal.add}" Style="{StaticResource SectionTextStyle}"/>
             <local:FlowPanel FirstFieldMinWidth="170">
-                <TextBox x:Name="Program" PlaceholderText="程序名，如 claude、nvim、pwsh" KeyDown="Program_KeyDown" AutomationProperties.Name="程序名"/>
-                <DropDownButton Content="正在运行">
+                <TextBox x:Name="Program" PlaceholderText="{local:Text Key=terminal.placeholder}" KeyDown="Program_KeyDown" AutomationProperties.Name="{local:Text Key=terminal.program}"/>
+                <DropDownButton Content="{local:Text Key=terminal.running}">
                     <DropDownButton.Flyout><MenuFlyout x:Name="RunningMenu" Opening="RunningMenu_Opening" Placement="BottomEdgeAlignedRight"/></DropDownButton.Flyout>
                 </DropDownButton>
-                <ComboBox x:Name="NewState" MinWidth="120" AutomationProperties.Name="输入状态"/>
-                <Button Content="添加" Style="{StaticResource AccentButtonStyle}" Click="Add_Click"/>
+                <ComboBox x:Name="NewState" MinWidth="120" AutomationProperties.Name="{local:Text Key=common.inputState}"/>
+                <Button Content="{local:Text Key=common.add}" Style="{StaticResource AccentButtonStyle}" Click="Add_Click"/>
             </local:FlowPanel>
-            <TextBlock x:Name="Error" Text="请只填程序名，不要带路径或参数。" Visibility="Collapsed" Margin="1,4,0,0" Foreground="{ThemeResource SystemFillColorCriticalBrush}"/>
+            <TextBlock x:Name="Error" Text="{local:Text Key=terminal.invalid}" Visibility="Collapsed" Margin="1,4,0,0" Foreground="{ThemeResource SystemFillColorCriticalBrush}"/>
 
-            <TextBlock Text="规则" Style="{StaticResource SectionTextStyle}"/>
+            <TextBlock Text="{local:Text Key=common.rules}" Style="{StaticResource SectionTextStyle}"/>
             <ItemsControl x:Name="Rules">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="local:SwitchableRuleItem">
                         <controls:SettingsCard Header="{x:Bind Title}" Description="{x:Bind Detail}" Margin="0,0,0,4">
                             <controls:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE756;"/></controls:SettingsCard.HeaderIcon>
                             <StackPanel Orientation="Horizontal" Spacing="8">
-                                <ToggleSwitch MinWidth="0" OnContent="" OffContent="" IsOn="{x:Bind Enabled, Mode=TwoWay}" AutomationProperties.Name="{x:Bind SwitchName}" ToolTipService.ToolTip="停用后保留规则但不生效"/>
+                                <ToggleSwitch MinWidth="0" OnContent="" OffContent="" IsOn="{x:Bind Enabled, Mode=TwoWay}" AutomationProperties.Name="{x:Bind SwitchName}" ToolTipService.ToolTip="{local:Text Key=common.disableHint}"/>
                                 <ComboBox MinWidth="120" ItemsSource="{x:Bind States}" SelectedIndex="{x:Bind StateIndex, Mode=TwoWay}" AutomationProperties.Name="{x:Bind Title}"/>
-                                <Button Style="{StaticResource SubtleButtonStyle}" Click="Remove_Click" ToolTipService.ToolTip="删除规则" AutomationProperties.Name="删除规则">
+                                <Button Style="{StaticResource SubtleButtonStyle}" Click="Remove_Click" ToolTipService.ToolTip="{local:Text Key=common.deleteRule}" AutomationProperties.Name="{local:Text Key=common.deleteRule}">
                                     <FontIcon Glyph="&#xE74D;" FontSize="16"/>
                                 </Button>
                             </StackPanel>
@@ -38,7 +38,7 @@
                     </DataTemplate>
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
-            <TextBlock x:Name="Empty" Text="还没有规则。" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="1,4,0,0"/>
+            <TextBlock x:Name="Empty" Text="{local:Text Key=common.noRules}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="1,4,0,0"/>
         </StackPanel>
     </ScrollViewer>
 </Page>
