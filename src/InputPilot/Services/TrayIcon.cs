@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using InputPilot.Core.Config;
 using InputPilot.Core.Engine;
+using InputPilot.Core.Languages;
 
 namespace InputPilot.Services;
 
@@ -80,17 +81,17 @@ public sealed class TrayIcon : Win32Window
                 for (int i = 0; i < choices.Count; i++)
                     AppendMenuW(states, rule?.State == choices[i] ? 8u : 0u, CmdState + i, Labels.Of(choices[i]));
                 AppendMenuW(states, 0x800, 0, null);
-                AppendMenuW(states, rule?.EnglishPunctuation == true ? 8u : 0u, CmdPunctuation, "中文状态下用英文标点");
-                AppendMenuW(states, rule?.HideIndicator == true ? 8u : 0u, CmdIndicator, "不显示状态提示");
+                AppendMenuW(states, rule?.EnglishPunctuation == true ? 8u : 0u, CmdPunctuation, Texts.Get("tray.punctuation"));
+                AppendMenuW(states, rule?.HideIndicator == true ? 8u : 0u, CmdIndicator, Texts.Get("tray.hideIndicator"));
                 AppendMenuW(states, 0x800, 0, null);
-                AppendMenuW(states, rule is null ? 1u : 0u, CmdClear, "取消规则");
-                AppendMenuW(menu, 0x10, states, $"为“{Labels.ProgramName(program.ProcessPath, program.Process).Replace("&", "&&")}”设置");
+                AppendMenuW(states, rule is null ? 1u : 0u, CmdClear, Texts.Get("tray.clear"));
+                AppendMenuW(menu, 0x10, states, Texts.Get("tray.program", Labels.ProgramName(program.ProcessPath, program.Process).Replace("&", "&&")));
                 AppendMenuW(menu, 0x800, 0, null);
             }
-            AppendMenuW(menu, config.Enabled ? 8u : 0u, CmdToggle, "自动切换");
-            AppendMenuW(menu, 0, CmdOpen, "打开设置");
+            AppendMenuW(menu, config.Enabled ? 8u : 0u, CmdToggle, Texts.Get("tray.enabled"));
+            AppendMenuW(menu, 0, CmdOpen, Texts.Get("tray.open"));
             AppendMenuW(menu, 0x800, 0, null);
-            AppendMenuW(menu, 0, CmdExit, "退出");
+            AppendMenuW(menu, 0, CmdExit, Texts.Get("tray.exit"));
 
             GetCursorPos(out var point);
             SetForegroundWindow(Handle); // otherwise the menu does not close when clicking elsewhere
