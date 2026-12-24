@@ -99,6 +99,24 @@ try {
   if($i -eq 3){ $bmp=New-Object Drawing.Bitmap ($b.Rt-$b.L),($b.B-$b.T); [Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.L,$b.T,0,0,$bmp.Size); $bmp.Save("$Out\badge.png") }
  }
  Check 'each fixed position is a different place' (@($seen[1..5] | Select-Object -Unique).Count -eq 5)
+ function Snap($name){ $shown=$false; for($t=0;$t -lt 20 -and -not $shown;$t++){ $shown=[W]::IsWindowVisible($badge); if(-not $shown){Start-Sleep -Milliseconds 50} }
+  Start-Sleep -Milliseconds 100; $b=New-Object W+R; [void][W]::GetWindowRect($badge,[ref]$b); $script:width=$b.Rt-$b.L
+  $bmp=New-Object Drawing.Bitmap $script:width,($b.B-$b.T); [Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.L,$b.T,0,0,$bmp.Size); $bmp.Save("$Out\badge-$name.png"); $script:middle=$bmp.GetPixel(4*[int]($bmp.Height/26),[int]($bmp.Height/2)).Name }
+ Pick $combo[2] 1; Snap 'name'
+ Check "badge shows the name, $width wide" ($width -gt 60 -and (Config).IndicatorContent -eq 'Name')
+ Pick $combo[3] 4; Snap 'dark'
+ Check "dark scheme ($middle)" ($middle -eq 'ff2b2b2b' -and (Config).IndicatorScheme -eq 'Dark')
+ $own=All $root | Where-Object {$_.Current.ClassName -eq 'TextBox'} | Select-Object -First 1
+ $own.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue('Hello'); Start-Sleep -Milliseconds 700; Snap 'own'
+ Check 'own text is saved' (@((Config).IndicatorTexts)[0].Text -eq 'Hello')
+ $look=All $root | Where-Object {$_.Current.ClassName -eq 'Button' -and $_.Current.Name -match "$([char]0x63D0)$([char]0x793A)$([char]0x989C)$([char]0x8272)"} | Select-Object -First 1
+ $look.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep 1
+ $pairs=@($A::RootElement.FindAll('Children',$mine) | ForEach-Object { All $_ } | Where-Object {$_.Current.ClassName -eq 'Button' -and $_.Current.Name -match '#[0-9A-F]{6}.*#[0-9A-F]{6}'})
+ if($pairs.Count){ $pairs[8].GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -Milliseconds 300 }
+ Shot $h 'colors'
+ if([W]::GetForegroundWindow() -eq $h){ [W]::keybd_event(0x1B,0,0,0); [W]::keybd_event(0x1B,0,2,0) }; Start-Sleep 1 # closes the colors, which saves them
+ $chosen=@((Config).IndicatorColors)[0]
+ Check "picked colors are saved ($($chosen.Color) $($chosen.TextColor))" ($chosen.Color -eq '#FFD54A' -and $chosen.TextColor -eq '#000000')
  Start-Sleep 2; Check 'badge disappears again' (-not [W]::IsWindowVisible($badge))
  $keys=All $root | Where-Object {$_.Current.ClassName -eq 'Button' -and $_.Current.Name -match "$([char]0x70B9)$([char]0x51FB)"} | Select-Object -First 1
  $keys.SetFocus(); $keys.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep 1

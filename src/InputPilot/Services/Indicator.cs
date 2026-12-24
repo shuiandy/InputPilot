@@ -18,11 +18,12 @@ public sealed class Indicator : Win32Window
     private readonly Lock _gate = new();
     private Badge? _state, _text;     // a text is shown in front of the state until its time is over
     private long _stateUntil, _textUntil;
-    private (string Text, Color Color, float Scale)? _drawn;
+    private (Badge Badge, AppConfig Config, bool Dark, float Scale)? _drawn;
     private Size _size;
     private Point? _at;
 
-    private sealed record Badge(string Text, Color Color, nint Window, nint Target);
+    /// <param name="Message">Shown as it is; null shows what the settings say about the state.</param>
+    private sealed record Badge(InputState State, string? Message, nint Window, nint Target);
 
     // WS_POPUP; layered, click-through, tool window, topmost, no-activate
     public Indicator(ConfigStore config) : base("InputPilot.Indicator", 0x80000000, 0x80000 | 0x20 | 0x80 | 0x8 | 0x08000000)
@@ -34,16 +35,20 @@ public sealed class Indicator : Win32Window
     /// <summary>Null hides it, e.g. in a program where the user does not want to see it.</summary>
     public void Show(EngineStatus? status) => Set(() =>
     {
-        _state = status is null ? null : new Badge(Labels.Short(status.State), Labels.ColorOf(status.State, _config.Current), status.Context.Window, status.Target);
+        _state = status is null ? null : new Badge(status.State, null, status.Context.Window, status.Target);
         _stateUntil = Environment.TickCount64 + VisibleMs;
     });
 
     /// <summary>A short message in the window in front.</summary>
-    public void ShowText(string text, InputState? colorOf = null)
+    public void ShowText(string text) => ShowInFront(InputState.Unknown, text);
+
+    /// <summary>What a state looks like, in the window in front.</summary>
+    public void Preview(InputState state) => ShowInFront(state, null);
+
+    private void ShowInFront(InputState state, string? message)
     {
         nint window = Native.GetForegroundWindow();
-        var color = colorOf is { } state ? Labels.ColorOf(state, _config.Current) : Color.FromArgb(0x4A, 0x4F, 0x57);
-        Set(() => (_text, _textUntil) = (new Badge(text, color, window, ImeController.FocusTarget(window)), Environment.TickCount64 + VisibleMs));
+        Set(() => (_text, _textUntil) = (new Badge(state, message, window, ImeController.FocusTarget(window)), Environment.TickCount64 + VisibleMs));
     }
 
     private void Set(Action change)
@@ -90,10 +95,17 @@ public sealed class Indicator : Win32Window
         if (Locate(badge, config.Indicator) is not { } place) { Hide(); return; }
         float dpi = Math.Max(96, GetDpiForWindow(badge.Window)) / 96f;
         float scale = dpi * config.IndicatorSize switch { IndicatorSize.Small => 0.77f, IndicatorSize.Large => 1.4f, _ => 1f };
-        bool redraw = _drawn != (badge.Text, badge.Color, scale);
-        if (redraw) _size = Measure(badge.Text, scale);
+        bool dark = SystemTheme.Dark;
+        bool redraw = _at is null || _drawn is not { } last || last.Badge != badge || last.Config != config || last.Dark != dark || last.Scale != scale;
+        string text = redraw ? badge.Message ?? Labels.Badge(badge.State, config) : "";
+        if (redraw) _size = Measure(text, scale);
         var at = Place(place.Anchor, place.Position, _size, dpi, Monitor(badge.Window).Work);
-        if (redraw || _at is null) { Paint(badge, scale, at); _drawn = (badge.Text, badge.Color, scale); }
+        if (redraw)
+        {
+            using var picture = Render(text, IndicatorPalette.Of(badge.State, config, dark), scale, _size);
+            Present(picture, at);
+            _drawn = (badge, config, dark, scale);
+        }
         else if (at != _at) SetWindowPos(Handle, -1, at.X, at.Y, 0, 0, 0x1 | 0x10); // no size, no activate
         _at = at;
     }
@@ -136,31 +148,39 @@ public sealed class Indicator : Win32Window
         return new Size((int)Math.Ceiling(g.MeasureString(text, font, PointF.Empty, StringFormat.GenericTypographic).Width) + (int)(20 * scale), height);
     }
 
-    private void Paint(Badge badge, float scale, Point position)
+    private static Bitmap Render(string text, BadgeColors colors, float scale, Size size)
     {
-        int width = _size.Width, height = _size.Height;
-        using var font = FontFor(badge.Text, scale);
-        using var bitmap = new Bitmap(width, height, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
-        using (var g = Graphics.FromImage(bitmap))
+        int width = size.Width, height = size.Height;
+        using var font = FontFor(text, scale);
+        var bitmap = new Bitmap(width, height, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+        using var g = Graphics.FromImage(bitmap);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+        float corner = 12 * scale, bottom = height - 1, right = width - 1;
+        using var path = new GraphicsPath();
+        path.AddArc(0, 0, corner, corner, 180, 90);
+        path.AddArc(right - corner, 0, corner, corner, 270, 90);
+        path.AddArc(right - corner, bottom - corner, corner, corner, 0, 90);
+        path.AddArc(0, bottom - corner, corner, corner, 90, 90);
+        path.CloseFigure();
+        using var fill = new SolidBrush(colors.Back);
+        g.FillPath(fill, path);
+        if (colors.Border is { } border)
         {
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-            float corner = 12 * scale, bottom = height - 1, right = width - 1;
-            using var path = new GraphicsPath();
-            path.AddArc(0, 0, corner, corner, 180, 90);
-            path.AddArc(right - corner, 0, corner, corner, 270, 90);
-            path.AddArc(right - corner, bottom - corner, corner, corner, 0, 90);
-            path.AddArc(0, bottom - corner, corner, corner, 90, 90);
-            path.CloseFigure();
-            using var fill = new SolidBrush(badge.Color);
-            g.FillPath(fill, path);
-            using var center = new StringFormat(StringFormat.GenericTypographic) { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-            bool light = badge.Color.R * 0.299 + badge.Color.G * 0.587 + badge.Color.B * 0.114 > 170;
-            g.DrawString(badge.Text, font, light ? Brushes.Black : Brushes.White, new RectangleF(0, 0, width, height + scale), center);
+            using var line = new Pen(border);
+            g.DrawPath(line, path);
         }
+        using var center = new StringFormat(StringFormat.GenericTypographic) { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+        center.FormatFlags |= StringFormatFlags.NoWrap;
+        using var ink = new SolidBrush(colors.Text);
+        g.DrawString(text, font, ink, new RectangleF(0, 0, width, height + scale), center);
+        return bitmap;
+    }
 
+    private void Present(Bitmap bitmap, Point position)
+    {
         var at = new Native.POINT { X = position.X, Y = position.Y };
-        var extent = new Native.POINT { X = width, Y = height };
+        var extent = new Native.POINT { X = bitmap.Width, Y = bitmap.Height };
         var origin = default(Native.POINT);
         uint blend = 0x01FF0000; // AC_SRC_OVER, full opacity, per-pixel alpha
         nint screen = GetDC(0), memory = CreateCompatibleDC(screen), handle = bitmap.GetHbitmap(Color.FromArgb(0));
