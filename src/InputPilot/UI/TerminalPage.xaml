@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page x:Class="InputPilot.UI.TerminalPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:CommunityToolkit.WinUI.Controls"
+    xmlns:local="using:InputPilot.UI">
+    <ScrollViewer>
+        <StackPanel Padding="28,12,28,28" MaxWidth="900">
+            <TextBlock Text="终端" Style="{StaticResource TitleTextBlockStyle}"/>
+            <TextBlock Text="按终端里正在运行的程序切换输入状态，优先于终端本身的程序规则。支持 Windows Terminal 的标签和分屏；WSL 和 SSH 里面运行的程序无法识别。"
+                       TextWrapping="Wrap" Margin="0,4,0,0" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+
+            <TextBlock Text="添加程序" Style="{StaticResource SectionTextStyle}"/>
+            <Grid ColumnSpacing="8">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <TextBox x:Name="Program" PlaceholderText="程序名，如 claude、nvim、pwsh" KeyDown="Program_KeyDown" AutomationProperties.Name="程序名"/>
+                <DropDownButton Grid.Column="1" Content="正在运行">
+                    <DropDownButton.Flyout><MenuFlyout x:Name="RunningMenu" Opening="RunningMenu_Opening" Placement="BottomEdgeAlignedRight"/></DropDownButton.Flyout>
+                </DropDownButton>
+                <ComboBox x:Name="NewState" Grid.Column="2" MinWidth="120" AutomationProperties.Name="输入状态"/>
+                <Button Grid.Column="3" Content="添加" Style="{StaticResource AccentButtonStyle}" Click="Add_Click"/>
+            </Grid>
+            <TextBlock x:Name="Error" Text="请只填程序名，不要带路径或参数。" Visibility="Collapsed" Margin="1,4,0,0" Foreground="{ThemeResource SystemFillColorCriticalBrush}"/>
+
+            <TextBlock Text="规则" Style="{StaticResource SectionTextStyle}"/>
+            <ItemsControl x:Name="Rules">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="local:RuleItem">
+                        <controls:SettingsCard Header="{x:Bind Title}" Description="{x:Bind Detail}" Margin="0,0,0,4">
+                            <controls:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE756;"/></controls:SettingsCard.HeaderIcon>
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <ComboBox MinWidth="120" ItemsSource="{x:Bind States}" SelectedIndex="{x:Bind StateIndex, Mode=TwoWay}" AutomationProperties.Name="{x:Bind Title}"/>
+                                <Button Style="{StaticResource SubtleButtonStyle}" Click="Remove_Click" ToolTipService.ToolTip="删除规则" AutomationProperties.Name="删除规则">
+                                    <FontIcon Glyph="&#xE74D;" FontSize="16"/>
+                                </Button>
+                            </StackPanel>
+                        </controls:SettingsCard>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock x:Name="Empty" Text="还没有规则。" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="1,4,0,0"/>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

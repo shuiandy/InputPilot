@@ -1,0 +1,82 @@
+using InputPilot.Core.Config;
+using InputPilot.Core.Input;
+using Microsoft.UI.Input;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Windows.System;
+using Windows.UI.Core;
+
+namespace InputPilot.UI;
+
+/// <summary>Shows a shortcut; click it and press keys to change it.</summary>
+public sealed partial class ShortcutBox : StackPanel
+{
+    private readonly Button _keys = new() { MinWidth = 140 };
+    private readonly Button _clear = new() { Content = new FontIcon { Glyph = "\uE711", FontSize = 12 }, Style = (Style)Application.Current.Resources["SubtleButtonStyle"] };
+    private readonly ShortcutAction _action;
+    private string? _current;
+    private bool _recording;
+
+    public ShortcutBox(ShortcutAction action, string name)
+    {
+        _action = action;
+        Orientation = Orientation.Horizontal;
+        Spacing = 8;
+        Children.Add(_keys);
+        Children.Add(_clear);
+        AutomationProperties.SetName(_clear, $"清除“{name}”的快捷键");
+        ToolTipService.SetToolTip(_clear, "清除");
+        _name = name;
+        _keys.Click += (_, _) => { if (!_recording) Record(true); };
+        _keys.PreviewKeyDown += OnKeyDown;
+        _keys.PreviewKeyUp += (_, e) => e.Handled = _recording; // Space released would click the button again
+        _keys.LostFocus += (_, _) => Record(false);
+        _clear.Click += (_, _) => App.Current.Config.SetShortcut(_action, null);
+        Unloaded += (_, _) => Record(false);
+    }
+
+    private readonly string _name;
+
+    public void Show(string? keys)
+    {
+        _current = keys;
+        if (!_recording) SetText(keys ?? "点击设置");
+        // Hidden but still taking up space, so the buttons in a column stay aligned.
+        _clear.Opacity = keys is null ? 0 : 1;
+        _clear.IsEnabled = keys is not null;
+    }
+
+    private void SetText(string text)
+    {
+        _keys.Content = text;
+        AutomationProperties.SetName(_keys, $"{_name}：{text}");
+    }
+
+    private void Record(bool on)
+    {
+        if (on == _recording) return;
+        _recording = on;
+        App.Current.Hotkeys.Suspended = on;
+        SetText(on ? "请按快捷键…" : _current ?? "点击设置");
+    }
+
+    private void OnKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (!_recording) return;
+        e.Handled = true;
+        if (e.Key == VirtualKey.Escape) { Record(false); return; }
+        if (e.Key is VirtualKey.Control or VirtualKey.Shift or VirtualKey.Menu or VirtualKey.LeftControl or VirtualKey.RightControl
+            or VirtualKey.LeftShift or VirtualKey.RightShift or VirtualKey.LeftMenu or VirtualKey.RightMenu) return;
+        // With a Chinese IME on, the key arrives as "processed by the IME"; the original key is kept separately.
+        var key = (int)e.Key == 0xE5 ? e.OriginalKey : e.Key;
+        var combo = new KeyCombo(Down(VirtualKey.Control), Down(VirtualKey.Menu), Down(VirtualKey.Shift), (int)key);
+        if (!combo.IsValid) { SetText("至少两个修饰键"); return; }
+        Record(false);
+        App.Current.Config.SetShortcut(_action, combo.ToString());
+    }
+
+    private static bool Down(VirtualKey key) =>
+        InputKeyboardSource.GetKeyStateForCurrentThread(key).HasFlag(CoreVirtualKeyStates.Down);
+}

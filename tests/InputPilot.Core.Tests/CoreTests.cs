@@ -1,0 +1,379 @@
+using InputPilot.Core.Browser;
+using InputPilot.Core.Config;
+using InputPilot.Core.Engine;
+using InputPilot.Core.Ime;
+using InputPilot.Core.Input;
+using InputPilot.Core.Terminal;
+
+namespace InputPilot.Core.Tests;
+
+public class ImeSnapshotTests
+{
+    private const nint Zh = 0x08040804, En = 0x04091009;
+
+    [Theory]
+    [InlineData(ImeKind.WeChat, true, 1, InputState.Chinese)]
+    [InlineData(ImeKind.WeChat, true, 0, InputState.Chinese)] // seen on a real machine right after a layout switch
+    [InlineData(ImeKind.WeChat, false, 1, InputState.English)]
+    [InlineData(ImeKind.MicrosoftPinyin, true, 0x401, InputState.Chinese)]
+    [InlineData(ImeKind.MicrosoftPinyin, true, 0x400, InputState.English)]
+    [InlineData(ImeKind.Other, false, 1, InputState.English)]
+    public void Reads_the_signal_each_ime_uses(ImeKind kind, bool open, int mode, InputState expected) =>
+        Assert.Equal(expected, new ImeSnapshot(Zh, open, mode, kind).State);
+
+    [Fact]
+    public void English_layout_wins_over_leftover_ime_values() =>
+        Assert.Equal(InputState.EnglishKeyboard, new ImeSnapshot(En, true, 1, ImeKind.WeChat).State);
+
+    [Fact]
+    public void No_answer_is_unknown() =>
+        Assert.Equal(InputState.Unknown, new ImeSnapshot(Zh, null, null, ImeKind.WeChat).State);
+}
+
+public class SiteMatcherTests
+{
+    [Theory]
+    [InlineData("github.com/shuiandy", "github.com/shuiandy")]
+    [InlineData("https://GitHub.com/", "github.com")]
+    [InlineData("http://localhost:3000/a", "localhost/a")]
+    [InlineData("how to cook rice", null)]
+    [InlineData("rice", null)]
+    [InlineData("chrome://settings", null)]
+    [InlineData("file:///C:/a.html", null)]
+    [InlineData("", null)]
+    [InlineData(null, null)]
+    public void Normalizes_addresses(string? input, string? expected) => Assert.Equal(expected, SiteMatcher.Normalize(input));
+
+    private static readonly SiteRule[] Rules =
+    [
+        new("google.com", InputState.English),
+        new("docs.google.com", InputState.Chinese),
+        new("docs.google.com/spreadsheets", InputState.EnglishKeyboard),
+    ];
+
+    [Theory]
+    [InlineData("google.com", InputState.English)]
+    [InlineData("mail.google.com/x", InputState.English)]
+    [InlineData("docs.google.com/document/1", InputState.Chinese)]
+    [InlineData("docs.google.com/spreadsheets/d/1", InputState.EnglishKeyboard)]
+    [InlineData("docs.google.com/spreadsheetsfoo", InputState.Chinese)]
+    public void Most_specific_rule_wins(string site, InputState expected) =>
+        Assert.Equal(expected, SiteMatcher.Match(Rules, site)?.State);
+
+    [Theory]
+    [InlineData("notgoogle.com")]
+    [InlineData("google.com.evil.example")]
+    [InlineData(null)]
+    public void Lookalike_hosts_do_not_match(string? site) => Assert.Null(SiteMatcher.Match(Rules, site));
+
+    [Fact]
+    public void Pasted_wildcards_and_urls_become_patterns()
+    {
+        Assert.Equal("example.com", SiteMatcher.NormalizePattern("*.example.com"));
+        Assert.Equal("example.com/a", SiteMatcher.NormalizePattern("https://example.com/a?b=1"));
+    }
+}
+
+public class SwitchPolicyTests
+{
+    private static readonly AppConfig Config = new()
+    {
+        Apps = [new("code.exe", "Code", InputState.English), new("chrome.exe", "Chrome", InputState.Chinese)],
+        Sites = [new("github.com", InputState.English)],
+    };
+
+    private static InputContext App(string process, nint window = 1, string? site = null, bool bar = false) =>
+        new(window, process, null, site, bar);
+
+    [Fact]
+    public void Manual_choice_is_left_alone_until_reentry()
+    {
+        var policy = new SwitchPolicy();
+        Assert.Equal(InputState.English, policy.Enter(App("Code.exe"), Config, 0));
+        Assert.Null(policy.Observe(InputState.English, 100));
+        Assert.Null(policy.Observe(InputState.Chinese, 5000));
+        Assert.False(policy.IsNewPlace(App("Code.exe"), Config));
+        Assert.True(policy.IsNewPlace(App("wechat.exe", 2), Config));
+        policy.Enter(App("wechat.exe", 2), Config, 6000);
+        Assert.Equal(InputState.English, policy.Enter(App("Code.exe"), Config, 7000));
+    }
+
+    [Fact]
+    public void Restore_manual_prefers_the_users_last_choice()
+    {
+        var config = Config with { RestoreManual = true };
+        var policy = new SwitchPolicy();
+        policy.Enter(App("code.exe"), config, 0);
+        policy.Observe(InputState.Chinese, 5000);
+        Assert.Equal(InputState.Chinese, policy.Enter(App("code.exe"), config, 9000));
+    }
+
+    [Fact]
+    public void Drift_while_settling_is_corrected_and_not_remembered()
+    {
+        var config = Config with { RestoreManual = true };
+        var policy = new SwitchPolicy();
+        policy.Enter(App("code.exe"), config, 0);
+        Assert.Equal(InputState.English, policy.Observe(InputState.Chinese, 200));
+        Assert.Equal(InputState.English, policy.Enter(App("code.exe"), config, 300));
+    }
+
+    [Fact]
+    public void Programs_without_a_rule_get_their_last_state_back()
+    {
+        var policy = new SwitchPolicy();
+        Assert.Null(policy.Enter(App("notes.exe"), Config, 0));
+        policy.Observe(InputState.Chinese, 10);
+        policy.Enter(App("code.exe", 2), Config, 1000);
+        Assert.Equal(InputState.Chinese, policy.Enter(App("notes.exe"), Config, 2000));
+        Assert.Null(policy.Enter(App("notes.exe"), Config with { Default = DefaultAction.Keep }, 3000));
+    }
+
+    [Fact]
+    public void Browsing_within_a_rule_is_one_place_but_crossing_it_is_not()
+    {
+        var policy = new SwitchPolicy();
+        Assert.Equal(InputState.English, policy.Enter(App("chrome.exe", 1, "github.com/a"), Config, 0));
+        Assert.False(policy.IsNewPlace(App("chrome.exe", 1, "github.com/b"), Config));
+        Assert.True(policy.IsNewPlace(App("chrome.exe", 1, "zhihu.com"), Config));
+        Assert.Equal(InputState.Chinese, policy.Enter(App("chrome.exe", 1, "zhihu.com"), Config, 1000));
+        Assert.False(policy.IsNewPlace(App("chrome.exe", 1, "bilibili.com"), Config));
+    }
+
+    [Fact]
+    public void Address_bar_is_its_own_place_only_when_configured()
+    {
+        var policy = new SwitchPolicy();
+        policy.Enter(App("chrome.exe", 1, "zhihu.com"), Config, 0);
+        Assert.False(policy.IsNewPlace(App("chrome.exe", 1, "zhihu.com", bar: true), Config));
+        var config = Config with { AddressBar = InputState.English };
+        Assert.Equal(InputState.English, policy.Enter(App("chrome.exe", 1, "zhihu.com", bar: true), config, 0));
+    }
+}
+
+public sealed class ConfigStoreTests : IDisposable
+{
+    private readonly string _dir = Directory.CreateTempSubdirectory("inputpilot-test").FullName;
+    public void Dispose() => Directory.Delete(_dir, true);
+
+    [Fact]
+    public void Rules_survive_a_restart_and_replace_by_name()
+    {
+        var store = new ConfigStore(_dir);
+        store.SetAppRule("Code.exe", "VS Code", InputState.English);
+        store.SetAppRule("code.exe", "VS Code", InputState.Chinese);
+        store.SetSiteRule("github.com", InputState.English);
+        var again = new ConfigStore(_dir).Current;
+        Assert.Equal(InputState.Chinese, Assert.Single(again.Apps).State);
+        Assert.Equal("github.com", Assert.Single(again.Sites).Pattern);
+        store.SetAppRule("CODE.EXE", "", null);
+        Assert.Empty(new ConfigStore(_dir).Current.Apps);
+    }
+
+    [Fact]
+    public void A_broken_file_is_kept_aside()
+    {
+        File.WriteAllText(Path.Combine(_dir, "config.json"), "{ nope");
+        Assert.True(new ConfigStore(_dir).Current.Enabled);
+        Assert.Equal("{ nope", File.ReadAllText(Path.Combine(_dir, "config.json.bad")));
+    }
+}
+
+public class PunctuationTrackerTests
+{
+    private const int Comma = 0xBC, Slash = 0xBF, Quote = 0xDE, Minus = 0xBD, Space = 0x20, Right = 0x27, Back = 0x08;
+    private readonly PunctuationTracker _tracker = new();
+    private long _now = 1000;
+
+    /// <summary>Presses a key; the time since the previous one decides whether the candidate window is trusted.</summary>
+    private KeyDecision Press(int vk, bool shift = false, bool candidates = false, bool other = false, int after = 30) =>
+        _tracker.KeyDown(vk, shift, other, false, candidates, _now += after);
+
+    private void Type(string letters, bool candidates = false) { foreach (char c in letters) Press(c, candidates: candidates); }
+
+    [Fact]
+    public void Replaces_punctuation_and_shifted_digits()
+    {
+        Assert.Equal(new KeyDecision(',', false), Press(Comma));
+        Assert.Equal(new KeyDecision('?', false), Press(Slash, shift: true));
+        Assert.Equal(new KeyDecision('_', false), Press(Minus, shift: true));
+        Assert.Equal(new KeyDecision('(', false), Press('9', shift: true));
+        Assert.Equal(KeyDecision.Pass, Press('9'));
+        Assert.Equal(KeyDecision.Pass, Press(Minus));
+    }
+
+    [Fact]
+    public void Leaves_program_shortcuts_alone() => Assert.Equal(KeyDecision.Pass, Press(Comma, other: true));
+
+    [Fact]
+    public void Commits_pinyin_before_the_window_has_appeared()
+    {
+        Type("NI");
+        Assert.Equal(new KeyDecision(',', true), Press(Comma));
+        Assert.Equal(new KeyDecision(',', false), Press(Comma));
+    }
+
+    [Fact]
+    public void Does_not_add_a_space_after_a_commit_while_the_window_is_closing()
+    {
+        Type("NI", candidates: true);
+        Press(Space, candidates: true);
+        Assert.Equal(new KeyDecision(',', false), Press(Comma, candidates: true));
+    }
+
+    [Fact]
+    public void Trusts_the_window_after_a_pause()
+    {
+        Type("NI", candidates: true);
+        Press('1', candidates: true); // picked part of it, the rest is still being composed
+        Assert.Equal(new KeyDecision(',', true), Press(Comma, candidates: true, after: 500));
+        Type("NI", candidates: true); // then committed with the mouse
+        Assert.Equal(new KeyDecision(',', false), Press(Comma, after: 500));
+    }
+
+    [Fact]
+    public void Deleted_pinyin_needs_no_commit()
+    {
+        Type("N");
+        Press(Back);
+        Assert.Equal(new KeyDecision(',', false), Press(Comma));
+    }
+
+    [Fact]
+    public void Leaves_the_syllable_separator_to_the_ime()
+    {
+        Type("XI");
+        Assert.Equal(KeyDecision.Pass, Press(Quote));
+        Type("AN");
+        Assert.Equal(new KeyDecision(',', true), Press(Comma));
+    }
+
+    [Fact]
+    public void Leaves_punctuation_alone_when_another_candidate_may_be_highlighted()
+    {
+        Type("NIHAO", candidates: true);
+        Press(Right, candidates: true);
+        Assert.Equal(KeyDecision.Pass, Press(Comma, candidates: true));
+        Assert.Equal(new KeyDecision(',', false), Press(Comma));
+    }
+}
+
+public class ShortcutTests
+{
+    [Theory]
+    [InlineData("Ctrl+Alt+1", "Ctrl+Alt+1")]
+    [InlineData("shift + ctrl + space", "Ctrl+Shift+Space")]
+    [InlineData("Alt+Shift+F12", "Alt+Shift+F12")]
+    [InlineData("Ctrl+C", null)]
+    [InlineData("Ctrl+Alt+Nope", null)]
+    [InlineData("Ctrl+Alt+", null)]
+    [InlineData("", null)]
+    public void Parses_and_normalizes(string text, string? expected) => Assert.Equal(expected, KeyCombo.Parse(text)?.ToString());
+
+    [Fact]
+    public void Rules_keep_punctuation_and_order_when_edited()
+    {
+        string dir = Directory.CreateTempSubdirectory().FullName;
+        var store = new ConfigStore(dir);
+        store.SetAppPunctuation("a.exe", "A", true);
+        store.SetAppRule("b.exe", "B", InputState.English);
+        store.SetAppRule("A.exe", "A", InputState.Chinese);
+        store.SetShortcut(ShortcutAction.Chinese, "Ctrl+Alt+1");
+        store.SetShortcut(ShortcutAction.English, "Ctrl+Alt+1");
+        var loaded = new ConfigStore(dir).Current;
+        Assert.Equal(new AppRule("a.exe", "A", InputState.Chinese, true), loaded.Apps[0]);
+        Assert.Equal([new Shortcut(ShortcutAction.English, "Ctrl+Alt+1")], loaded.Shortcuts);
+        store.SetAppRule("a.exe", "A", InputState.Unknown);
+        Assert.Null(new InputContext(1, "a.exe", null, null, false).Rule(store.Current));
+        store.SetAppPunctuation("a.exe", "A", false);
+        Assert.Equal("b.exe", Assert.Single(store.Current.Apps).Process);
+    }
+
+    [Fact]
+    public void Shortcut_choice_survives_settling()
+    {
+        var policy = new SwitchPolicy();
+        var config = new AppConfig { Apps = [new AppRule("a.exe", "A", InputState.English)] };
+        policy.Enter(new InputContext(1, "a.exe", null, null, false), config, 0);
+        policy.Choose(InputState.Chinese);
+        Assert.Null(policy.Observe(InputState.Chinese, 10));
+    }
+}
+
+public class ProgramFinderTests
+{
+    private sealed class Fake : IProcessSource
+    {
+        public List<(uint Id, uint Parent, string Name, long Start, bool Console, string? Command)> List { get; } = [];
+        public IReadOnlyList<ProcessEntry> All() => [.. List.Select(p => new ProcessEntry(p.Id, p.Parent, p.Name))];
+        public long StartTime(uint id) => List.First(p => p.Id == id).Start;
+        public bool IsConsoleProgram(uint id) => List.First(p => p.Id == id).Console;
+        public string? CommandLine(uint id) => List.First(p => p.Id == id).Command;
+    }
+
+    private static IReadOnlyList<string> Names(params (uint, uint, string, long, bool, string?)[] processes)
+    {
+        var fake = new Fake();
+        fake.List.AddRange(processes);
+        return ProgramFinder.Names(1, fake);
+    }
+
+    [Fact]
+    public void Stops_at_the_program_and_ignores_what_it_starts() => Assert.Equal(["claude", "pwsh"], Names(
+        (1, 0, "pwsh.exe", 10, true, null), (2, 1, "claude.exe", 20, true, null), (3, 2, "bash.exe", 30, true, null), (4, 3, "python.exe", 40, true, null)));
+
+    [Fact]
+    public void Looks_through_nested_shells_and_window_programs() => Assert.Equal(["nvim", "cmd", "pwsh"], Names(
+        (1, 0, "pwsh.exe", 10, true, null), (2, 1, "cmd.exe", 20, true, null), (3, 2, "nvim.exe", 30, true, null), (4, 2, "notepad.exe", 40, false, null)));
+
+    [Fact]
+    public void Ignores_a_reused_parent_id() => Assert.Equal(["pwsh"], Names(
+        (1, 0, "pwsh.exe", 10, true, null), (2, 1, "old.exe", 5, true, null)));
+
+    [Fact]
+    public void Names_the_script_of_a_runtime() => Assert.Equal(["gemini-cli", "node", "pwsh"], Names(
+        (1, 0, "pwsh.exe", 10, true, null), (2, 1, "node.exe", 20, true, @"""C:\n\node.exe"" --no-warnings ""C:\Users\a b\npm\node_modules\@google\gemini-cli\dist\index.js""")));
+
+    [Theory]
+    [InlineData("python -m http.server", "http.server")]
+    [InlineData("python -u tool.py --x", "tool")]
+    [InlineData("python -c pass", null)]
+    [InlineData("python", null)]
+    public void Reads_script_names(string command, string? expected) => Assert.Equal(expected, ProgramFinder.ScriptName(command));
+
+    [Fact]
+    public void Shell_rule_stays_while_a_command_without_a_rule_runs()
+    {
+        var config = new AppConfig { Apps = [new AppRule("WindowsTerminal.exe", "", InputState.EnglishKeyboard)], Terminal = [new TerminalRule("pwsh", InputState.English), new TerminalRule("Claude", InputState.Chinese)] };
+        InputContext In(string programs) => new(1, "WindowsTerminal.exe", null, null, false, programs);
+        Assert.Equal(InputState.Chinese, In("claude\npwsh").Rule(config));
+        Assert.Equal(InputState.English, In("git\npwsh").Rule(config));
+        Assert.Equal(In("pwsh").Key(config), In("git\npwsh").Key(config));
+        Assert.Equal(InputState.EnglishKeyboard, In("cmd").Rule(config));
+        Assert.Equal(InputState.EnglishKeyboard, In("").Rule(config));
+    }
+
+    [Fact]
+    public void Compares_screens_by_line()
+    {
+        Assert.Equal(1, ConsoleScreens.Similarity("PS C:\\>  \n\n你好 abc", "PS C:\\>\nabc   "));
+        Assert.True(ConsoleScreens.Similarity("a\nb\nc", "x\ny\nz") == 0);
+    }
+}
+
+public class SystemProcessesTests
+{
+    [Fact]
+    public void Lists_this_process_with_its_details()
+    {
+        var processes = new SystemProcesses();
+        processes.Refresh();
+        uint id = (uint)Environment.ProcessId;
+        var own = Assert.Single(processes.All(), p => p.Id == id);
+        Assert.Equal(Path.GetFileName(Environment.ProcessPath), own.Name, ignoreCase: true);
+        Assert.True(processes.StartTime(own.Parent) <= processes.StartTime(id));
+        Assert.Contains(Path.GetFileNameWithoutExtension(own.Name), processes.CommandLine(id), StringComparison.OrdinalIgnoreCase);
+        var explorer = processes.All().FirstOrDefault(p => p.Name.Equals("explorer.exe", StringComparison.OrdinalIgnoreCase));
+        if (explorer.Id != 0) Assert.False(processes.IsConsoleProgram(explorer.Id));
+    }
+}

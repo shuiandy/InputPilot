@@ -1,0 +1,12 @@
+<Project>
+  <!-- Build outside the repo, one folder per checkout and per project. Override with /p:InputPilotBuildRoot=<dir>\ -->
+  <PropertyGroup>
+    <InputPilotBuildRoot Condition="'$(InputPilotBuildRoot)' == ''">$(USERPROFILE)\ClaudeOutputs-local\build\$([System.IO.Path]::GetFileName($(MSBuildThisFileDirectory.TrimEnd('\'))))\</InputPilotBuildRoot>
+    <BaseOutputPath>$(InputPilotBuildRoot)$(MSBuildProjectName)\bin\</BaseOutputPath>
+    <BaseIntermediateOutputPath>$(InputPilotBuildRoot)$(MSBuildProjectName)\obj\</BaseIntermediateOutputPath>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <DefaultItemExcludes>$(DefaultItemExcludes);bin\**;obj\**</DefaultItemExcludes>
+  </PropertyGroup>
+</Project>
