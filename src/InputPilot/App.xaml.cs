@@ -70,7 +70,8 @@ public partial class App : Application
         Hotkeys.Pressed += OnShortcut;
 
         Updates = new Updater(Config, () => _ui.TryEnqueue(() => { if (_window is null) InstallUpdate(minimized: true); }));
-        if (!Environment.GetCommandLineArgs().Contains("--minimized")) ShowWindow();
+        // The window says what is wrong with the settings, so open it even when starting with Windows.
+        if (Config.Problem is not null || !Environment.GetCommandLineArgs().Contains("--minimized")) ShowWindow();
         UpdateInstall.ReportStarted();
     }
 

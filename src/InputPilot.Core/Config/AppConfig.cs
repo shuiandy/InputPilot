@@ -1,5 +1,7 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 using InputPilot.Core.Browser;
 using InputPilot.Core.Ime;
 using InputPilot.Core.Input;
@@ -113,7 +115,11 @@ public sealed record AppConfig
     public AppRule? App(string process) => Apps.FirstOrDefault(r => r.Process.Equals(process, StringComparison.OrdinalIgnoreCase));
 }
 
-public sealed class ConfigStore
+/// <summary>What was wrong with the settings file at startup.</summary>
+/// <param name="Skipped">Items left out, such as "Apps[1]"; empty when the whole file could not be read.</param>
+public sealed record LoadProblem(IReadOnlyList<string> Skipped);
+
+public sealed partial class ConfigStore
 {
     private static readonly JsonSerializerOptions Json = new()
     {
@@ -135,6 +141,9 @@ public sealed class ConfigStore
     }
 
     public event Action? Changed;
+
+    /// <summary>Null when the settings file was fine. The original is kept as config.json.bad otherwise.</summary>
+    public LoadProblem? Problem { get; private set; }
     public AppConfig Current => _current;
 
     /// <summary>Set INPUTPILOT_DATA to run a test instance with its own settings.</summary>
@@ -296,15 +305,52 @@ public sealed class ConfigStore
     private AppConfig Load()
     {
         if (!File.Exists(_path)) return new AppConfig();
-        try
-        {
-            return Parse(File.ReadAllText(_path));
-        }
+        string text = File.ReadAllText(_path);
+        try { return Parse(text); }
         catch (JsonException)
         {
-            // Keep the unreadable file so a typo in a hand edit does not cost the user their rules.
+            // Keep the original so a typo in a hand edit does not cost the user their rules.
             File.Copy(_path, _path + ".bad", overwrite: true);
-            return new AppConfig();
+            var (config, skipped) = Salvage(text);
+            Problem = new LoadProblem(skipped);
+            return config;
         }
     }
+
+    /// <summary>Leaves out one invalid list item or setting after another until the rest is valid.</summary>
+    private static (AppConfig Config, IReadOnlyList<string> Skipped) Salvage(string text)
+    {
+        var skipped = new List<string>();
+        var places = new Dictionary<string, List<int>>(); // where the remaining items were in the file
+        try
+        {
+            if (JsonNode.Parse(text) is not JsonObject root) return (new AppConfig(), []);
+            while (true)
+            {
+                try { return (Parse(root.ToJsonString()), skipped); }
+                catch (JsonException e)
+                {
+                    var at = InvalidItem().Match(e.Path ?? "");
+                    string name = at.Groups["name"].Value;
+                    if (!at.Success || !root.ContainsKey(name)) return (new AppConfig(), []);
+                    if (at.Groups["index"].Success && root[name] is JsonArray list && int.Parse(at.Groups["index"].Value) is var i && i < list.Count)
+                    {
+                        if (!places.TryGetValue(name, out var place)) places[name] = place = [.. Enumerable.Range(0, list.Count)];
+                        skipped.Add($"{name}[{place[i]}]");
+                        place.RemoveAt(i);
+                        list.RemoveAt(i);
+                    }
+                    else
+                    {
+                        skipped.Add(name);
+                        root.Remove(name);
+                    }
+                }
+            }
+        }
+        // Not JSON at all, or the same setting twice.
+        catch (Exception e) when (e is JsonException or ArgumentException) { return (new AppConfig(), []); }
+    }
+
+    [GeneratedRegex(@"^\$\.(?<name>\w+)(\[(?<index>\d+)\])?")] private static partial Regex InvalidItem();
 }

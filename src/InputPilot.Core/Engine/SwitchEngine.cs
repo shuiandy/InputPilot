@@ -32,6 +32,7 @@ public sealed class SwitchEngine : IDisposable
     private readonly PunctuationFilter _punctuation;
     private ShortcutRequest? _requested;
     private bool _hidden, _always;
+    private bool _unannounced; // a new place or a shortcut whose step was cut short by a change of focus
     private readonly Lock _stateGate = new();
     private InputState _state, _stateBefore;
     private long _stateChangedAt;
@@ -155,6 +156,7 @@ public sealed class SwitchEngine : IDisposable
         long now = Environment.TickCount64;
         bool entered = _policy.IsNewPlace(context, config);
         InputState? wanted = entered ? _policy.Enter(context, config, now) : null;
+        _unannounced |= entered;
         if (config.Enabled && wanted is { } state) _ime.Apply(target, state, _stop.Token, focus);
 
         var reading = _ime.Read(target);
@@ -166,7 +168,6 @@ public sealed class SwitchEngine : IDisposable
         }
 
         if (!focus.IsCurrent) return last;
-        bool switched = false;
         if (Volatile.Read(ref _requested) is { } request && request.ValidFor(focus, Environment.TickCount64))
         {
             // Some IMEs switch by themselves when Shift is released, so act after the shortcut's keys are up.
@@ -175,7 +176,7 @@ public sealed class SwitchEngine : IDisposable
             if (ReferenceEquals(Interlocked.CompareExchange(ref _requested, null, request), request)
                 && request.ValidFor(InputTarget.Current, Environment.TickCount64) && !_stop.IsCancellationRequested)
             {
-                switched = true;
+                _unannounced = true;
                 _policy.Choose(request.State, Environment.TickCount64);
                 _ime.Apply(target, request.State, _stop.Token, focus);
                 reading = _ime.Read(target);
@@ -193,8 +194,8 @@ public sealed class SwitchEngine : IDisposable
         else _punctuation.Cancel();
 
         bool hidden = app?.HideIndicator == true || config.Indicator == IndicatorPosition.Off;
-        bool announce = entered || switched || last?.State != current || hidden != _hidden || config.IndicatorAlways != _always;
-        (_hidden, _always) = (hidden, config.IndicatorAlways);
+        bool announce = _unannounced || last?.State != current || hidden != _hidden || config.IndicatorAlways != _always;
+        (_hidden, _always, _unannounced) = (hidden, config.IndicatorAlways, false);
         var status = new EngineStatus(context, current, current != InputState.Unknown, announce, target);
         if (announce || last?.Context != context) StatusChanged?.Invoke(status);
         return status;
