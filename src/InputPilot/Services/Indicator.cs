@@ -98,11 +98,12 @@ public sealed class Indicator : Win32Window
         bool dark = SystemTheme.Dark;
         bool redraw = _at is null || _drawn is not { } last || last.Badge != badge || last.Config != config || last.Dark != dark || last.Scale != scale;
         string text = redraw ? badge.Message ?? Labels.Badge(badge.State, config) : "";
-        if (redraw) _size = Measure(text, scale);
+        using var icon = redraw && config.IndicatorIcon && badge.Message is null ? MethodIcon.Load(badge.State, IconSize(scale)) : null;
+        if (redraw) _size = Measure(text, scale, icon is not null);
         var at = Place(place.Anchor, place.Position, _size, dpi, Monitor(badge.Window).Work);
         if (redraw)
         {
-            using var picture = Render(text, IndicatorPalette.Of(badge.State, config, dark), scale, _size);
+            using var picture = Render(text, IndicatorPalette.Of(badge.State, config, dark), scale, _size, icon);
             Present(picture, at);
             _drawn = (badge, config, dark, scale);
         }
@@ -139,16 +140,21 @@ public sealed class Indicator : Win32Window
     private static Font FontFor(string text, float scale) =>
         new("Microsoft YaHei UI", (text.Length == 2 && text.All(char.IsAscii) ? 10.5f : 14f) * scale, FontStyle.Bold, GraphicsUnit.Pixel);
 
-    private static Size Measure(string text, float scale)
+    private static int IconSize(float scale) => (int)Math.Round(18 * scale);
+
+    /// <summary>What the icon and the space around it add on the left of the text.</summary>
+    private static int IconRoom(float scale) => IconSize(scale) + (int)(9 * scale);
+
+    private static Size Measure(string text, float scale, bool icon)
     {
         int height = (int)(26 * scale);
-        if (text.Length <= 2 && (text.Length == 1 || text.All(char.IsAscii))) return new Size(height, height);
+        if (!icon && text.Length <= 2 && (text.Length == 1 || text.All(char.IsAscii))) return new Size(height, height);
         using var font = FontFor(text, scale);
         using var g = Graphics.FromHwnd(0);
-        return new Size((int)Math.Ceiling(g.MeasureString(text, font, PointF.Empty, StringFormat.GenericTypographic).Width) + (int)(20 * scale), height);
+        return new Size((int)Math.Ceiling(g.MeasureString(text, font, PointF.Empty, StringFormat.GenericTypographic).Width) + (icon ? IconRoom(scale) + (int)(8 * scale) : (int)(20 * scale)), height);
     }
 
-    private static Bitmap Render(string text, BadgeColors colors, float scale, Size size)
+    private static Bitmap Render(string text, BadgeColors colors, float scale, Size size, Bitmap? icon)
     {
         int width = size.Width, height = size.Height;
         using var font = FontFor(text, scale);
@@ -173,7 +179,14 @@ public sealed class Indicator : Win32Window
         using var center = new StringFormat(StringFormat.GenericTypographic) { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
         center.FormatFlags |= StringFormatFlags.NoWrap;
         using var ink = new SolidBrush(colors.Text);
-        g.DrawString(text, font, ink, new RectangleF(0, 0, width, height + scale), center);
+        int left = 0, end = 0;
+        if (icon is not null)
+        {
+            left = IconRoom(scale);
+            end = (int)(8 * scale);
+            g.DrawImage(icon, new Rectangle((int)(5 * scale), (height - icon.Height) / 2, icon.Width, icon.Height));
+        }
+        g.DrawString(text, font, ink, new RectangleF(left, 0, width - left - end, height + scale), center);
         return bitmap;
     }
 

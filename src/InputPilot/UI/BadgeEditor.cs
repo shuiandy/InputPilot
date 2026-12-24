@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
 
 namespace InputPilot.UI;
 
@@ -20,6 +21,7 @@ public sealed partial class BadgeEditor : StackPanel
     private readonly RadioButtons _part = new() { MaxColumns = 2, ItemsSource = (string[])["背景", "文字"], SelectedIndex = 0 };
     private readonly ColorPicker _picker = new() { IsAlphaEnabled = false, IsMoreButtonVisible = true, IsColorChannelTextInputVisible = false };
     private BadgeColors _colors;
+    private BitmapImage? _icon;
     private bool _changed, _showing;
 
     public BadgeEditor(InputState state)
@@ -82,7 +84,12 @@ public sealed partial class BadgeEditor : StackPanel
         // Not while the user types: it would move the caret and break off the input method.
         if (_text.FocusState == FocusState.Unfocused && !_pause.IsEnabled) _text.Text = IndicatorPalette.TextOf(_state, config) ?? "";
         _text.PlaceholderText = Labels.Usual(_state, config.IndicatorContent);
-        ((TextBlock)_look.Child).Text = ((TextBlock)_sample.Child).Text = Labels.Badge(_state, config);
+        foreach (var look in new[] { _look, _sample })
+        {
+            Text(look).Text = Labels.Badge(_state, config);
+            Icon(look).Source = config.IndicatorIcon ? _icon ??= LoadIcon() : null;
+            Icon(look).Visibility = Icon(look).Source is null ? Visibility.Collapsed : Visibility.Visible;
+        }
         Paint(_look, Current(config));
     }
 
@@ -115,14 +122,33 @@ public sealed partial class BadgeEditor : StackPanel
     private static Border Look() => new()
     {
         CornerRadius = new CornerRadius(6), BorderThickness = new Thickness(1), MinWidth = 26, Height = 26, Padding = new Thickness(6, 0, 6, 0),
-        Child = new TextBlock { FontSize = 13, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
+        Child = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 5, HorizontalAlignment = HorizontalAlignment.Center,
+            Children = { new Image { Width = 18, Height = 18 }, new TextBlock { FontSize = 13, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center } },
+        },
     };
+
+    private static Image Icon(Border look) => (Image)((StackPanel)look.Child).Children[0];
+    private static TextBlock Text(Border look) => (TextBlock)((StackPanel)look.Child).Children[1];
+
+    private BitmapImage? LoadIcon()
+    {
+        using var icon = MethodIcon.Load(_state, 48);
+        if (icon is null) return null;
+        using var png = new MemoryStream();
+        icon.Save(png, System.Drawing.Imaging.ImageFormat.Png);
+        png.Position = 0;
+        var image = new BitmapImage();
+        image.SetSource(png.AsRandomAccessStream());
+        return image;
+    }
 
     private static void Paint(Border look, BadgeColors colors)
     {
         look.Background = Brush(colors.Back);
         look.BorderBrush = Brush(colors.Border ?? System.Drawing.Color.Transparent);
-        ((TextBlock)look.Child).Foreground = Brush(colors.Text);
+        Text(look).Foreground = Brush(colors.Text);
     }
 
     private static SolidColorBrush Brush(System.Drawing.Color c) => new(Windows.UI.Color.FromArgb(c.A, c.R, c.G, c.B));
