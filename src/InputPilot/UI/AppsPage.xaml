@@ -6,22 +6,22 @@
     xmlns:local="using:InputPilot.UI">
     <ScrollViewer>
         <StackPanel Padding="28,12,28,28" MaxWidth="900">
-            <TextBlock Text="程序" Style="{StaticResource TitleTextBlockStyle}"/>
-            <InfoBar x:Name="PausedBar" Margin="0,12,0,0" IsClosable="False" Severity="Warning" Title="自动切换已暂停">
-                <InfoBar.ActionButton><Button Content="恢复" Click="Resume_Click"/></InfoBar.ActionButton>
+            <TextBlock Text="{local:Text Key=apps.title}" Style="{StaticResource TitleTextBlockStyle}"/>
+            <InfoBar x:Name="PausedBar" Margin="0,12,0,0" IsClosable="False" Severity="Warning" Title="{local:Text Key=apps.paused}">
+                <InfoBar.ActionButton><Button Content="{local:Text Key=apps.resume}" Click="Resume_Click"/></InfoBar.ActionButton>
             </InfoBar>
 
-            <TextBlock Text="刚才使用的程序" Style="{StaticResource SectionTextStyle}"/>
-            <controls:SettingsCard x:Name="CurrentCard" Header="还没有记录" Description="切到任意程序再回来，就能在这里给它设置规则。">
+            <TextBlock Text="{local:Text Key=apps.current}" Style="{StaticResource SectionTextStyle}"/>
+            <controls:SettingsCard x:Name="CurrentCard" Header="{local:Text Key=apps.currentNone}" Description="{local:Text Key=apps.currentNoneDetail}">
                 <local:FlowPanel Spacing="16">
-                    <CheckBox x:Name="CurrentPunctuation" MinWidth="0" Content="英文标点" Click="CurrentPunctuation_Click" ToolTipService.ToolTip="中文状态下打出英文标点"/>
-                    <ComboBox x:Name="CurrentState" MinWidth="120" PlaceholderText="没有规则" SelectionChanged="CurrentState_Changed" AutomationProperties.Name="当前程序的规则"/>
+                    <CheckBox x:Name="CurrentPunctuation" MinWidth="0" Content="{local:Text Key=apps.punctuation}" Click="CurrentPunctuation_Click" ToolTipService.ToolTip="{local:Text Key=apps.punctuationHint}"/>
+                    <ComboBox x:Name="CurrentState" MinWidth="120" PlaceholderText="{local:Text Key=apps.noRule}" SelectionChanged="CurrentState_Changed" AutomationProperties.Name="{local:Text Key=apps.currentRule}"/>
                 </local:FlowPanel>
             </controls:SettingsCard>
 
             <Grid Margin="0,20,0,4">
-                <TextBlock Text="规则" Style="{StaticResource BodyStrongTextBlockStyle}" VerticalAlignment="Center" Margin="1,0,0,0"/>
-                <Button HorizontalAlignment="Right" Content="添加程序">
+                <TextBlock Text="{local:Text Key=common.rules}" Style="{StaticResource BodyStrongTextBlockStyle}" VerticalAlignment="Center" Margin="1,0,0,0"/>
+                <Button HorizontalAlignment="Right" Content="{local:Text Key=apps.add}">
                     <Button.Flyout><MenuFlyout x:Name="AddMenu" Opening="AddMenu_Opening" Placement="BottomEdgeAlignedRight"/></Button.Flyout>
                 </Button>
             </Grid>
@@ -31,10 +31,10 @@
                         <controls:SettingsCard Header="{x:Bind Title}" Description="{x:Bind Detail}" HeaderIcon="{x:Bind Icon}" Margin="0,0,0,4"
                                                ContentAlignment="Vertical" HorizontalContentAlignment="Left">
                             <local:FlowPanel Spacing="8">
-                                <CheckBox MinWidth="0" Margin="0,0,8,0" Content="英文标点" IsChecked="{x:Bind EnglishPunctuation, Mode=TwoWay}" ToolTipService.ToolTip="中文状态下打出英文标点"/>
-                                <CheckBox MinWidth="0" Margin="0,0,8,0" Content="隐藏提示" IsChecked="{x:Bind HideIndicator, Mode=TwoWay}" ToolTipService.ToolTip="在这个程序里不显示状态提示"/>
+                                <CheckBox MinWidth="0" Margin="0,0,8,0" Content="{local:Text Key=apps.punctuation}" IsChecked="{x:Bind EnglishPunctuation, Mode=TwoWay}" ToolTipService.ToolTip="{local:Text Key=apps.punctuationHint}"/>
+                                <CheckBox MinWidth="0" Margin="0,0,8,0" Content="{local:Text Key=apps.hideIndicator}" IsChecked="{x:Bind HideIndicator, Mode=TwoWay}" ToolTipService.ToolTip="{local:Text Key=apps.hideIndicatorHint}"/>
                                 <ComboBox MinWidth="120" ItemsSource="{x:Bind States}" SelectedIndex="{x:Bind StateIndex, Mode=TwoWay}" AutomationProperties.Name="{x:Bind Title}"/>
-                                <Button Style="{StaticResource SubtleButtonStyle}" Click="Remove_Click" ToolTipService.ToolTip="删除规则" AutomationProperties.Name="删除规则">
+                                <Button Style="{StaticResource SubtleButtonStyle}" Click="Remove_Click" ToolTipService.ToolTip="{local:Text Key=common.deleteRule}" AutomationProperties.Name="{local:Text Key=common.deleteRule}">
                                     <FontIcon Glyph="&#xE74D;" FontSize="16"/>
                                 </Button>
                             </local:FlowPanel>
@@ -42,11 +42,11 @@
                     </DataTemplate>
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
-            <TextBlock x:Name="Empty" Text="还没有规则。" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="1,4,0,0"/>
+            <TextBlock x:Name="Empty" Text="{local:Text Key=common.noRules}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="1,4,0,0"/>
 
-            <TextBlock Text="其他程序" Style="{StaticResource SectionTextStyle}"/>
-            <controls:SettingsCard Header="没有规则的程序" Description="切换过去时怎么处理">
-                <ComboBox x:Name="DefaultChoice" MinWidth="180" SelectionChanged="Default_Changed" AutomationProperties.Name="没有规则的程序"/>
+            <TextBlock Text="{local:Text Key=apps.others}" Style="{StaticResource SectionTextStyle}"/>
+            <controls:SettingsCard Header="{local:Text Key=apps.default}" Description="{local:Text Key=apps.defaultDetail}">
+                <ComboBox x:Name="DefaultChoice" MinWidth="180" SelectionChanged="Default_Changed" AutomationProperties.Name="{local:Text Key=apps.default}"/>
             </controls:SettingsCard>
         </StackPanel>
     </ScrollViewer>

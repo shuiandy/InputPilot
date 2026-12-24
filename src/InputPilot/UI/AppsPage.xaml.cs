@@ -1,6 +1,7 @@
 using InputPilot.Core.Config;
 using InputPilot.Core.Engine;
 using InputPilot.Core.Interop;
+using InputPilot.Core.Languages;
 using InputPilot.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -29,7 +30,7 @@ public sealed partial class AppsPage : Page
         var config = _config.Current;
         PausedBar.IsOpen = !config.Enabled;
         _defaultStates = Labels.StatesWith(config.DefaultState ?? Core.Ime.InputState.Unknown);
-        DefaultChoice.ItemsSource = (string[])["恢复上次的状态", "不处理", .. Labels.Names(_defaultStates)];
+        DefaultChoice.ItemsSource = (string[])[Texts.Get("apps.restoreLast"), Texts.Get("apps.keep"), .. Labels.Names(_defaultStates)];
         DefaultChoice.SelectedIndex = config.DefaultState is { } fixedState ? 2 + _defaultStates.ToList().IndexOf(fixedState)
             : config.Default == DefaultAction.RestoreLast ? 0 : 1;
         var paths = RunningPrograms().ToDictionary(p => p.Process, p => p.Path, StringComparer.OrdinalIgnoreCase);
@@ -43,8 +44,8 @@ public sealed partial class AppsPage : Page
             var context = status.Context;
             CurrentCard.Header = Labels.ProgramName(context.ProcessPath, context.Process);
             CurrentCard.Description = status.Controllable
-                ? $"{context.Process}，当前：{Labels.Of(status.State)}"
-                : $"{context.Process} 没有响应，可能是以管理员身份运行的，规则对它无效。";
+                ? Texts.Get("apps.status", context.Process, Labels.Of(status.State))
+                : Texts.Get("apps.noAnswer", context.Process);
             CurrentCard.HeaderIcon = ProgramIcon.Create(context.ProcessPath);
             var rule = config.App(context.Process);
             CurrentPunctuation.IsChecked = rule?.EnglishPunctuation == true;
@@ -89,7 +90,7 @@ public sealed partial class AppsPage : Page
             AddMenu.Items.Add(item);
         }
         AddMenu.Items.Add(new MenuFlyoutSeparator());
-        var browse = new MenuFlyoutItem { Text = "选择 exe 文件…" };
+        var browse = new MenuFlyoutItem { Text = Texts.Get("apps.browse") };
         browse.Click += Browse_Click;
         AddMenu.Items.Add(browse);
     }

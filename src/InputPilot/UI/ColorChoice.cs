@@ -1,5 +1,6 @@
 using InputPilot.Core.Config;
 using InputPilot.Core.Ime;
+using InputPilot.Core.Languages;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -12,7 +13,7 @@ public sealed partial class ColorChoice : FlowPanel
 {
     private readonly List<(BadgeColors Colors, Border Ring)> _presets = [];
     private readonly BadgeLook _sample;
-    private readonly RadioButtons _part = new() { MaxColumns = 2, ItemsSource = (string[])["背景", "文字"], SelectedIndex = 0 };
+    private readonly RadioButtons _part = new() { MaxColumns = 2, ItemsSource = (string[])[Texts.Get("color.background"), Texts.Get("color.text")], SelectedIndex = 0 };
     private readonly ColorPicker _picker = new() { IsAlphaEnabled = false, IsMoreButtonVisible = true, IsColorChannelTextInputVisible = false };
     private AppConfig _config = new();
     private BadgeColors _saved, _colors;
@@ -27,7 +28,7 @@ public sealed partial class ColorChoice : FlowPanel
         {
             var button = new Button
             {
-                Content = "文", Padding = new Thickness(0), Width = 26, Height = 26, FontSize = 12,
+                Content = Texts.Get("color.sample"), Padding = new Thickness(0), Width = 26, Height = 26, FontSize = 12,
                 Background = BadgeLook.Brush(pair.Back), Foreground = BadgeLook.Brush(pair.Text),
             };
             foreach (string look in new[] { "PointerOver", "Pressed" }) // else the color disappears under the mouse
@@ -35,7 +36,7 @@ public sealed partial class ColorChoice : FlowPanel
                 button.Resources["ButtonBackground" + look] = button.Background;
                 button.Resources["ButtonForeground" + look] = button.Foreground;
             }
-            AutomationProperties.SetName(button, $"{name}：背景 {IndicatorPalette.Hex(pair.Back)}，文字 {IndicatorPalette.Hex(pair.Text)}");
+            AutomationProperties.SetName(button, Texts.Get("color.preset", name, IndicatorPalette.Hex(pair.Back), IndicatorPalette.Hex(pair.Text)));
             button.Click += (_, _) => Picked?.Invoke(pair);
             var ring = new Border { BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(7), Padding = new Thickness(1), Child = button };
             _presets.Add((pair, ring));
@@ -43,7 +44,7 @@ public sealed partial class ColorChoice : FlowPanel
         }
 
         _sample = new BadgeLook(sample) { HorizontalAlignment = HorizontalAlignment.Center };
-        var swap = new Button { Content = "对调背景和文字" };
+        var swap = new Button { Content = Texts.Get("color.swap") };
         swap.Click += (_, _) => Edit(new BadgeColors(_colors.Text, _colors.Back));
         _part.SelectionChanged += (_, _) => Edit(_colors);
         _picker.ColorChanged += (_, e) =>
@@ -56,8 +57,8 @@ public sealed partial class ColorChoice : FlowPanel
         var flyout = new Flyout { Content = new StackPanel { Spacing = 12, Children = { _sample, _part, _picker, swap } } };
         flyout.Opening += (_, _) => Edit(_saved);
         flyout.Closed += (_, _) => { if (!Same(_colors, _saved)) Picked?.Invoke(_colors); };
-        var more = new Button { Content = "更多颜色…", Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Flyout = flyout };
-        AutomationProperties.SetName(more, name + "：更多颜色");
+        var more = new Button { Content = Texts.Get("color.more"), Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Flyout = flyout };
+        AutomationProperties.SetName(more, Texts.Get("color.moreName", name));
         Children.Add(more);
     }
 

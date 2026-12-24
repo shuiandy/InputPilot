@@ -1,5 +1,6 @@
 using InputPilot.Core.Config;
 using InputPilot.Core.Input;
+using InputPilot.Core.Languages;
 using InputPilot.Services;
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
@@ -30,8 +31,8 @@ public sealed partial class ShortcutBox : StackPanel
         Spacing = 8;
         Children.Add(_keys);
         Children.Add(_clear);
-        AutomationProperties.SetName(_clear, $"清除“{name}”的快捷键");
-        ToolTipService.SetToolTip(_clear, "清除");
+        AutomationProperties.SetName(_clear, Texts.Get("shortcut.clearName", name));
+        ToolTipService.SetToolTip(_clear, Texts.Get("shortcut.clear"));
         _keys.Click += (_, _) => { if (!_recording) Record(true); };
         _keys.PreviewKeyDown += OnKeyDown;
         _keys.PreviewKeyUp += (_, e) => e.Handled = _recording; // Space released would click the button again
@@ -50,12 +51,12 @@ public sealed partial class ShortcutBox : StackPanel
         _clear.IsEnabled = keys is not null;
     }
 
-    private void ShowCurrent() => SetText(_current is null ? "点击设置" : Labels.Keys(_current));
+    private void ShowCurrent() => SetText(_current is null ? Texts.Get("shortcut.set") : Labels.Keys(_current));
 
     private void SetText(string text)
     {
         _keys.Content = text;
-        AutomationProperties.SetName(_keys, $"{_name}：{text}");
+        AutomationProperties.SetName(_keys, Texts.Get("shortcut.name", _name, text));
     }
 
     private void Record(bool on)
@@ -67,7 +68,7 @@ public sealed partial class ShortcutBox : StackPanel
         var hotkeys = App.Current.Hotkeys;
         if (on) hotkeys.Tapped += OnTap; else hotkeys.Tapped -= OnTap;
         hotkeys.Suspended = on;
-        if (on) SetText("请按快捷键…"); else ShowCurrent();
+        if (on) SetText(Texts.Get("shortcut.press")); else ShowCurrent();
     }
 
     private void Save(string keys)
@@ -98,7 +99,7 @@ public sealed partial class ShortcutBox : StackPanel
         // With a Chinese IME on, the key arrives as "processed by the IME"; the original key is kept separately.
         var key = (int)e.Key == 0xE5 ? e.OriginalKey : e.Key;
         var combo = new KeyCombo(Down(VirtualKey.Control), Down(VirtualKey.Menu), Down(VirtualKey.Shift), (int)key);
-        if (!combo.IsValid) { SetText("至少两个修饰键"); return; }
+        if (!combo.IsValid) { SetText(Texts.Get("shortcut.tooFew")); return; }
         Save(combo.ToString());
     }
 

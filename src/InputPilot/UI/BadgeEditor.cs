@@ -1,5 +1,6 @@
 using InputPilot.Core.Config;
 using InputPilot.Core.Ime;
+using InputPilot.Core.Languages;
 using InputPilot.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -16,7 +17,7 @@ public sealed partial class BadgeEditor : StackPanel
     private readonly DispatcherTimer _pause = new() { Interval = TimeSpan.FromMilliseconds(600) };
     private readonly BadgeLook _look;
     private readonly ColorChoice _colors;
-    private readonly Button _reset = new() { Content = "恢复默认颜色" };
+    private readonly Button _reset = new() { Content = Texts.Get("badge.reset") };
 
     public BadgeEditor(InputState state)
     {
@@ -25,17 +26,17 @@ public sealed partial class BadgeEditor : StackPanel
         string name = Labels.Of(state);
 
         // Saved while typing, once there is a pause, so that the badge can be seen changing.
-        AutomationProperties.SetName(_text, $"“{name}”的提示文字");
+        AutomationProperties.SetName(_text, Texts.Get("badge.text", name));
         _text.TextChanged += (_, _) => { _pause.Stop(); _pause.Start(); };
         _text.LostFocus += (_, _) => SaveText();
         _pause.Tick += (_, _) => SaveText();
         Unloaded += (_, _) => SaveText();
 
         _look = new BadgeLook(state);
-        _colors = new ColorChoice($"“{name}”的颜色", state);
+        _colors = new ColorChoice(Texts.Get("badge.colors", name), state);
         _colors.Picked += c => SaveColors(c);
         _reset.Click += (_, _) => SaveColors(null);
-        AutomationProperties.SetName(_reset, $"“{name}”恢复默认颜色");
+        AutomationProperties.SetName(_reset, Texts.Get("badge.resetName", name));
         Children.Add(new FlowPanel { Spacing = 12, Children = { _text, _reset, _look } });
         Children.Add(_colors);
     }

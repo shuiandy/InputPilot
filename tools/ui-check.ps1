@@ -26,7 +26,7 @@ public static int Tray(IntPtr h){var i=new ID{h=h,id=1};i.cb=Marshal.SizeOf(i);R
 [void][W]::SetProcessDpiAwarenessContext([IntPtr]-4)
 $A=[Windows.Automation.AutomationElement]
 $data=Join-Path $Out 'data'; New-Item -ItemType Directory -Force $data | Out-Null
-'{"Enabled":false,"Apps":[{"Process":"chrome.exe","Name":"Google Chrome","State":"Chinese","EnglishPunctuation":true},{"Process":"bad.exe","Name":"Bad","State":"Nonsense"},{"Process":"notrunning.exe","Name":"Not running","State":"English"}],"Sites":[{"Pattern":"github.com","State":"English"}]}' | Set-Content "$data\config.json"
+'{"Enabled":false,"Language":"zh-Hans","Apps":[{"Process":"chrome.exe","Name":"Google Chrome","State":"Chinese","EnglishPunctuation":true},{"Process":"bad.exe","Name":"Bad","State":"Nonsense"},{"Process":"notrunning.exe","Name":"Not running","State":"English"}],"Sites":[{"Pattern":"github.com","State":"English"}]}' | Set-Content "$data\config.json"
 Remove-Item "$data\error.log" -ErrorAction SilentlyContinue
 $env:INPUTPILOT_DATA=$data
 $script:bad=0; $script:total=0
