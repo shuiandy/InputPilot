@@ -36,7 +36,7 @@ public sealed partial class BadgeEditor : StackPanel
         _colors.Picked += c => SaveColors(c);
         _reset.Click += (_, _) => SaveColors(null);
         AutomationProperties.SetName(_reset, $"“{name}”恢复默认颜色");
-        Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children = { _text, _look, _reset } });
+        Children.Add(new FlowPanel { Spacing = 12, Children = { _text, _reset, _look } });
         Children.Add(_colors);
     }
 

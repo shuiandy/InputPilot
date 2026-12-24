@@ -10,7 +10,8 @@
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
         <TitleBar x:Name="AppTitleBar" Title="InputPilot"/>
-        <NavigationView x:Name="Nav" Grid.Row="1" PaneDisplayMode="Left" OpenPaneLength="180"
+        <NavigationView x:Name="Nav" Grid.Row="1" PaneDisplayMode="Auto" OpenPaneLength="180"
+                        CompactModeThresholdWidth="0" ExpandedModeThresholdWidth="760"
                         IsSettingsVisible="False" IsBackButtonVisible="Collapsed" IsPaneToggleButtonVisible="False"
                         SelectionChanged="Nav_SelectionChanged">
             <NavigationView.MenuItems>

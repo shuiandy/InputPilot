@@ -13,10 +13,10 @@
 
             <TextBlock Text="刚才使用的程序" Style="{StaticResource SectionTextStyle}"/>
             <controls:SettingsCard x:Name="CurrentCard" Header="还没有记录" Description="切到任意程序再回来，就能在这里给它设置规则。">
-                <StackPanel Orientation="Horizontal" Spacing="16">
+                <local:FlowPanel Spacing="16">
                     <CheckBox x:Name="CurrentPunctuation" MinWidth="0" Content="英文标点" Click="CurrentPunctuation_Click" ToolTipService.ToolTip="中文状态下打出英文标点"/>
                     <ComboBox x:Name="CurrentState" MinWidth="120" PlaceholderText="没有规则" SelectionChanged="CurrentState_Changed" AutomationProperties.Name="当前程序的规则"/>
-                </StackPanel>
+                </local:FlowPanel>
             </controls:SettingsCard>
 
             <Grid Margin="0,20,0,4">
@@ -28,15 +28,16 @@
             <ItemsControl x:Name="Rules">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="local:AppRuleItem">
-                        <controls:SettingsCard Header="{x:Bind Title}" Description="{x:Bind Detail}" HeaderIcon="{x:Bind Icon}" Margin="0,0,0,4">
-                            <StackPanel Orientation="Horizontal" Spacing="8">
+                        <controls:SettingsCard Header="{x:Bind Title}" Description="{x:Bind Detail}" HeaderIcon="{x:Bind Icon}" Margin="0,0,0,4"
+                                               ContentAlignment="Vertical" HorizontalContentAlignment="Left">
+                            <local:FlowPanel Spacing="8">
                                 <CheckBox MinWidth="0" Margin="0,0,8,0" Content="英文标点" IsChecked="{x:Bind EnglishPunctuation, Mode=TwoWay}" ToolTipService.ToolTip="中文状态下打出英文标点"/>
                                 <CheckBox MinWidth="0" Margin="0,0,8,0" Content="隐藏提示" IsChecked="{x:Bind HideIndicator, Mode=TwoWay}" ToolTipService.ToolTip="在这个程序里不显示状态提示"/>
                                 <ComboBox MinWidth="120" ItemsSource="{x:Bind States}" SelectedIndex="{x:Bind StateIndex, Mode=TwoWay}" AutomationProperties.Name="{x:Bind Title}"/>
                                 <Button Style="{StaticResource SubtleButtonStyle}" Click="Remove_Click" ToolTipService.ToolTip="删除规则" AutomationProperties.Name="删除规则">
                                     <FontIcon Glyph="&#xE74D;" FontSize="16"/>
                                 </Button>
-                            </StackPanel>
+                            </local:FlowPanel>
                         </controls:SettingsCard>
                     </DataTemplate>
                 </ItemsControl.ItemTemplate>

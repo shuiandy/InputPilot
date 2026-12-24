@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using InputPilot.Core.Browser;
 using InputPilot.Core.Ime;
 using InputPilot.Core.Input;
 
@@ -36,7 +37,13 @@ public sealed record Shortcut(ShortcutAction Action, string Keys);
 public sealed record AppRule(string Process, string Name, InputState State, bool EnglishPunctuation = false, bool HideIndicator = false);
 
 /// <summary>Pattern is a host ("github.com", which also covers its subdomains) with an optional path prefix.</summary>
-public sealed record SiteRule(string Pattern, InputState State, SiteRuleKind Kind = SiteRuleKind.WithSubdomains, bool Enabled = true);
+public sealed record SiteRule(string Pattern, InputState State, SiteRuleKind Kind = SiteRuleKind.WithSubdomains, bool Enabled = true)
+{
+    // Regex escapes such as \d and \D must keep their case, even for case-insensitive matching.
+    [JsonIgnore] public string Key => KeyFor(Pattern, Kind);
+    internal static string KeyFor(string pattern, SiteRuleKind kind) =>
+        $"site:{kind}:" + (kind == SiteRuleKind.Regex ? pattern : pattern.ToUpperInvariant());
+}
 
 /// <summary>Program is a command-line program's name without ".exe", such as "claude" or "nvim".</summary>
 public sealed record TerminalRule(string Program, InputState State, bool Enabled = true);
@@ -108,6 +115,7 @@ public sealed class ConfigStore
     private static readonly JsonSerializerOptions Json = new()
     {
         WriteIndented = true,
+        RespectNullableAnnotations = true,
         Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
         Converters = { new InputStateConverter(), new ShortcutActionConverter(), new JsonStringEnumConverter() },
     };
@@ -191,13 +199,17 @@ public sealed class ConfigStore
     });
 
     /// <summary>Null removes the rule. A rule keeps its place and its other settings when the state changes.</summary>
-    public void SetSiteRule(string pattern, InputState? state, SiteRuleKind? kind = null) => ChangeSite(pattern, rule =>
-        state is not { } s ? null : (rule ?? new SiteRule(pattern, s)) with { State = s, Kind = kind ?? rule?.Kind ?? SiteRuleKind.WithSubdomains });
+    public void SetSiteRule(string pattern, InputState? state, SiteRuleKind kind = SiteRuleKind.WithSubdomains) => ChangeSite(pattern, kind, rule =>
+        state is not { } s ? null : (rule ?? new SiteRule(pattern, s, kind)) with { State = s });
 
-    public void SetSiteEnabled(string pattern, bool enabled) => ChangeSite(pattern, rule => rule is null ? null : rule with { Enabled = enabled });
+    public void SetSiteEnabled(string pattern, bool enabled, SiteRuleKind kind) =>
+        ChangeSite(pattern, kind, rule => rule is null ? null : rule with { Enabled = enabled });
 
-    private void ChangeSite(string pattern, Func<SiteRule?, SiteRule?> change) =>
-        Update(c => c with { Sites = Edit(c.Sites, r => Same(r.Pattern, pattern), change) });
+    private void ChangeSite(string pattern, SiteRuleKind kind, Func<SiteRule?, SiteRule?> change)
+    {
+        string key = SiteRule.KeyFor(pattern, kind);
+        Update(c => c with { Sites = Edit(c.Sites, r => r.Key == key, change) });
+    }
 
     public void SetTerminalRule(string program, InputState? state) => ChangeTerminal(program, rule =>
         state is not { } s ? null : (rule ?? new TerminalRule(program, s)) with { State = s });
@@ -219,33 +231,61 @@ public sealed class ConfigStore
     public void Export(string path) => File.WriteAllText(path, JsonSerializer.Serialize(_current, Json));
 
     /// <summary>Replaces all settings with those in the file. False when the file is not an InputPilot settings file.</summary>
-    public bool Import(string path)
+    public bool Import(string path) => Import(path, out _);
+
+    public bool Import(string path, out string? invalidField)
     {
+        invalidField = null;
         AppConfig? imported;
-        try
+        try { imported = Parse(File.ReadAllText(path), importing: true); }
+        catch (JsonException e)
         {
-            string text = File.ReadAllText(path);
-            // Any other JSON object would read as "no rules at all" and wipe the user's settings.
-            using var document = JsonDocument.Parse(text);
-            if (document.RootElement.ValueKind != JsonValueKind.Object || !document.RootElement.TryGetProperty(nameof(AppConfig.Apps), out _)
-                || !document.RootElement.TryGetProperty(nameof(AppConfig.Sites), out _)) return false;
-            imported = Parse(text);
+            invalidField = e.Path;
+            return false;
         }
-        catch (JsonException) { return false; }
-        if (File.Exists(_path)) File.Copy(_path, _path + ".before-import", overwrite: true);
-        Update(_ => imported);
+        Update(_ =>
+        {
+            if (File.Exists(_path)) File.Copy(_path, _path + ".before-import", overwrite: true);
+            return imported;
+        });
         return true;
     }
 
-    private static AppConfig Parse(string text)
+    private static AppConfig Parse(string text, bool importing = false)
     {
-        var config = JsonSerializer.Deserialize<AppConfig>(text, Json) ?? new AppConfig();
-        // "null" in a hand-edited file must not reach the code that walks these lists.
-        return config with
+        using var document = JsonDocument.Parse(text);
+        var root = document.RootElement;
+        // Older local files can omit defaults. Imports must identify themselves before replacing any rules.
+        if (importing)
+            foreach (string name in new[] { nameof(AppConfig.Apps), nameof(AppConfig.Sites) })
+                Require(root.ValueKind == JsonValueKind.Object && root.TryGetProperty(name, out var list) && list.ValueKind == JsonValueKind.Array, name);
+
+        var c = root.Deserialize<AppConfig>(Json) ?? throw new JsonException();
+        Require(Enum.IsDefined(c.Default) && (c.Default != DefaultAction.Other || c.DefaultOther != InputState.Unknown), nameof(c.Default));
+        Require(Enum.IsDefined(c.Indicator), nameof(c.Indicator));
+        Require(Enum.IsDefined(c.IndicatorSize), nameof(c.IndicatorSize));
+        Require(Enum.IsDefined(c.IndicatorScheme), nameof(c.IndicatorScheme));
+        Require(Enum.IsDefined(c.IndicatorContent), nameof(c.IndicatorContent));
+        Check(c.Apps, nameof(c.Apps), r => !string.IsNullOrWhiteSpace(r.Process) && r.Name is not null);
+        Check(c.Sites, nameof(c.Sites), r => !string.IsNullOrWhiteSpace(r.Pattern) && Enum.IsDefined(r.Kind)
+            && r.State != InputState.Unknown && (r.Kind != SiteRuleKind.Regex || SiteMatcher.IsValidRegex(r.Pattern)));
+        Check(c.Terminal, nameof(c.Terminal), r => !string.IsNullOrWhiteSpace(r.Program) && r.State != InputState.Unknown);
+        Check(c.Shortcuts, nameof(c.Shortcuts), r => r.Action != 0 && (KeyCombo.Parse(r.Keys) != null || ModifierTap.Parse(r.Keys) != null));
+        Check(c.IndicatorTexts, nameof(c.IndicatorTexts), r => r.State != InputState.Unknown && !string.IsNullOrWhiteSpace(r.Text) && r.Text.Length <= 24);
+        Check(c.IndicatorColors, nameof(c.IndicatorColors), r => r.State != InputState.Unknown && r.Color != null);
+        Require(!c.Cycle.Contains(InputState.Unknown), nameof(c.Cycle));
+        return c;
+
+        static void Check<T>(IReadOnlyList<T> list, string name, Func<T, bool> valid)
         {
-            Apps = config.Apps ?? [], Sites = config.Sites ?? [], Terminal = config.Terminal ?? [], Shortcuts = config.Shortcuts ?? [],
-            IndicatorColors = config.IndicatorColors ?? [], IndicatorTexts = config.IndicatorTexts ?? [], Cycle = config.Cycle ?? [],
-        };
+            for (int i = 0; i < list.Count; i++)
+                Require(list[i] is not null && valid(list[i]), $"{name}[{i}]");
+        }
+
+        static void Require(bool valid, string field)
+        {
+            if (!valid) throw new JsonException("Invalid setting", "$." + field, null, null);
+        }
     }
 
     private static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);

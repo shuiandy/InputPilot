@@ -30,8 +30,8 @@ public sealed class SwitchEngine : IDisposable
     private Thread? _events, _worker;
     private uint _eventThreadId;
     private readonly PunctuationFilter _punctuation;
-    private volatile bool _reset;
-    private int _requested;
+    private ShortcutRequest? _requested;
+    private bool _hidden, _always;
     private readonly Lock _stateGate = new();
     private InputState _state, _stateBefore;
     private long _stateChangedAt;
@@ -61,24 +61,28 @@ public sealed class SwitchEngine : IDisposable
     }
 
     /// <summary>Switches the program in front, as the user's own choice. Works while automatic switching is paused.</summary>
-    public void Request(InputState state)
+    private void Request(InputState state, InputTarget target)
     {
-        Interlocked.Exchange(ref _requested, (int)state);
+        if (!target.IsCurrent) return;
+        Native.GetWindowThreadProcessId(target.Window, out uint pid);
+        if (pid == 0 || pid == Environment.ProcessId) return;
+        Interlocked.Exchange(ref _requested, new ShortcutRequest(state, target, Environment.TickCount64));
         _signal.Set();
     }
 
     /// <summary>Carries out a shortcut that switches the state. False for one that does something else.</summary>
     /// <param name="since">When its keys went down; what the IME did because of them does not count.</param>
-    public bool Run(ShortcutAction action, long since)
+    public bool Run(ShortcutAction action, long since, InputTarget? origin = null)
     {
         if (action == ShortcutAction.ToggleEnabled) return false;
-        if (action != ShortcutAction.Cycle) { Request((InputState)(int)action); return true; }
+        var target = origin ?? InputTarget.Current;
+        if (action != ShortcutAction.Cycle) { Request((InputState)(int)action, target); return true; }
         var cycle = _config.Current.Cycle;
         if (cycle.Count == 0) return true;
         InputState now;
         lock (_stateGate) now = _stateChangedAt >= since ? _stateBefore : _state;
-        if ((InputState)Volatile.Read(ref _requested) is var pending and not InputState.Unknown) now = pending;
-        Request(cycle[(cycle.ToList().FindIndex(s => now.Meets(s)) + 1) % cycle.Count]);
+        if (Volatile.Read(ref _requested) is { } pending && pending.ValidFor(target, Environment.TickCount64)) now = pending.State;
+        Request(cycle[(cycle.ToList().FindIndex(s => now.Meets(s)) + 1) % cycle.Count], target);
         return true;
     }
 
@@ -88,7 +92,11 @@ public sealed class SwitchEngine : IDisposable
             if (state != _state) (_stateBefore, _state, _stateChangedAt) = (_state, state, Environment.TickCount64);
     }
 
-    private void OnConfigChanged() { _reset = true; _signal.Set(); }
+    private void OnConfigChanged()
+    {
+        if (!_config.Current.Enabled) _punctuation.Cancel();
+        _signal.Set();
+    }
 
     private void EventLoop()
     {
@@ -107,6 +115,12 @@ public sealed class SwitchEngine : IDisposable
     {
         // Every control in the system reports name changes; only the foreground window's title matters (tab switches).
         if (evt == EventNameChange && (idObject != 0 || hwnd != Native.GetForegroundWindow())) return;
+        if (evt == EventForeground || evt == EventFocus)
+        {
+            _punctuation.CheckFocus();
+            if (Volatile.Read(ref _requested) is { } request && !request.Target.IsCurrent)
+                Interlocked.CompareExchange(ref _requested, null, request);
+        }
         _signal.Set();
     }
 
@@ -125,42 +139,62 @@ public sealed class SwitchEngine : IDisposable
     private EngineStatus? Step(ContextResolver resolver, EngineStatus? last)
     {
         var config = _config.Current;
-        if (_reset) { _reset = false; _policy.Reset(); }
         bool caps = (GetKeyState(0x14) & 1) != 0;
         if (_capsLock is { } before && before != caps) CapsLockChanged?.Invoke(caps);
         _capsLock = caps;
-        if (resolver.Resolve(Native.GetForegroundWindow(), config.Terminal.Any(r => r.Enabled)) is not { } context) return last;
+        var focus = InputTarget.Current;
+        if (resolver.Resolve(focus.Window, config.Terminal.Any(r => r.Enabled)) is not { } context || !focus.IsCurrent)
+        {
+            if (Volatile.Read(ref _requested) is { } invalid && invalid.Target == focus)
+                Interlocked.CompareExchange(ref _requested, null, invalid);
+            _punctuation.CheckFocus();
+            return last;
+        }
 
         nint target = ImeController.FocusTarget(context.Window);
         long now = Environment.TickCount64;
         bool entered = _policy.IsNewPlace(context, config);
         InputState? wanted = entered ? _policy.Enter(context, config, now) : null;
-        if (config.Enabled && wanted is { } state) _ime.Apply(target, state, _stop.Token);
+        if (config.Enabled && wanted is { } state) _ime.Apply(target, state, _stop.Token, focus);
 
-        var current = _ime.Read(target).State;
-        if (_policy.Observe(current, Environment.TickCount64) is { } again && config.Enabled)
+        var reading = _ime.Read(target);
+        if (!focus.IsCurrent) return last;
+        if (_policy.Observe(reading.State, Environment.TickCount64, reading.IdentifiedState) is { } again && config.Enabled)
         {
-            _ime.Apply(target, again, _stop.Token);
-            current = _ime.Read(target).State;
+            _ime.Apply(target, again, _stop.Token, focus);
+            reading = _ime.Read(target);
         }
 
-        var requested = (InputState)Interlocked.Exchange(ref _requested, 0);
-        if (requested != InputState.Unknown)
+        if (!focus.IsCurrent) return last;
+        bool switched = false;
+        if (Volatile.Read(ref _requested) is { } request && request.ValidFor(focus, Environment.TickCount64))
         {
             // Some IMEs switch by themselves when Shift is released, so act after the shortcut's keys are up.
-            for (int i = 0; i < 150 && ModifierDown(); i++) Thread.Sleep(10);
-            _policy.Choose(requested, Environment.TickCount64);
-            _ime.Apply(target, requested, _stop.Token);
-            current = _ime.Read(target).State;
-            _policy.Observe(current, Environment.TickCount64);
+            while (ModifierDown() && request.ValidFor(InputTarget.Current, Environment.TickCount64)
+                && ReferenceEquals(Volatile.Read(ref _requested), request) && !_stop.IsCancellationRequested) Thread.Sleep(10);
+            if (ReferenceEquals(Interlocked.CompareExchange(ref _requested, null, request), request)
+                && request.ValidFor(InputTarget.Current, Environment.TickCount64) && !_stop.IsCancellationRequested)
+            {
+                switched = true;
+                _policy.Choose(request.State, Environment.TickCount64);
+                _ime.Apply(target, request.State, _stop.Token, focus);
+                reading = _ime.Read(target);
+                if (focus.IsCurrent) _policy.Observe(reading.State, Environment.TickCount64, reading.IdentifiedState);
+            }
         }
 
-        Remember(current);
+        if (!focus.IsCurrent) return last;
+        Remember(reading.IdentifiedState);
+        var current = reading.State;
 
-        bool punctuation = config.Enabled && current.General() == InputState.Chinese && config.App(context.Process)?.EnglishPunctuation == true;
-        _punctuation.SetWindow(punctuation ? context.Window : 0);
+        var app = config.App(context.Process);
+        bool punctuation = config.Enabled && current.General() == InputState.Chinese && app?.EnglishPunctuation == true;
+        if (punctuation && ReferenceEquals(config, _config.Current)) _punctuation.SetTarget(focus, reading.Kind);
+        else _punctuation.Cancel();
 
-        bool announce = entered || requested != InputState.Unknown || last?.State != current;
+        bool hidden = app?.HideIndicator == true || config.Indicator == IndicatorPosition.Off;
+        bool announce = entered || switched || last?.State != current || hidden != _hidden || config.IndicatorAlways != _always;
+        (_hidden, _always) = (hidden, config.IndicatorAlways);
         var status = new EngineStatus(context, current, current != InputState.Unknown, announce, target);
         if (announce || last?.Context != context) StatusChanged?.Invoke(status);
         return status;

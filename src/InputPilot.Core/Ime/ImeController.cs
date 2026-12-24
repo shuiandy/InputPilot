@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using InputPilot.Core.Interop;
+using InputPilot.Core.Input;
 
 namespace InputPilot.Core.Ime;
 
@@ -8,13 +9,18 @@ public enum InputState { Unknown, Chinese, English, EnglishKeyboard }
 
 /// <summary>Raw IME values. A null means the window did not answer, e.g. because it runs elevated.</summary>
 /// <param name="Method">The input method in use, set only when its language has several.</param>
-public readonly record struct ImeSnapshot(nint Layout, bool? Open, int? Conversion, ImeKind Kind = ImeKind.Other, MethodId? Method = null)
+public readonly record struct ImeSnapshot(nint Layout, bool? Open, int? Conversion, ImeKind Kind = ImeKind.Other, MethodId? Method = null,
+    MethodId? SoleMethod = null)
 {
     public int Language => (int)(Layout & 0xFFFF);
     public bool IsChineseLayout => (Language & 0x3FF) == 0x04;
 
     public InputState State => (Method, Mode) is ({ } method, not InputState.Unknown and var mode) && method.Language == Language
         ? InputStates.ForMethod(method, IsChineseLayout ? mode : InputState.Unknown) : Mode;
+
+    // Keep the generic state for the UI, but still recognize a rule saved when there were several methods.
+    public InputState IdentifiedState => SoleMethod is { } sole && sole.Language == Language && Mode != InputState.Unknown
+        ? InputStates.ForMethod(sole, IsChineseLayout ? Mode : InputState.Unknown) : State;
 
     private InputState Mode
     {
@@ -79,44 +85,53 @@ public sealed class ImeController
         nint layout = Native.GetKeyboardLayout(Native.GetWindowThreadProcessId(target, out _));
         nint? open = Control(target, Native.IMC_GETOPENSTATUS, 0);
         nint? conversion = Control(target, Native.IMC_GETCONVERSIONMODE, 0);
-        return new ImeSnapshot(layout, open is null ? null : open != 0, (int?)conversion, ChineseIme.Current,
-            InputMethods.Choices((int)(layout & 0xFFFF)).Count > 0 ? InputMethods.Active(20) : null); // just read for the kind
+        var kind = ChineseIme.Current;
+        int language = (int)(layout & 0xFFFF);
+        var methods = InputMethods.Enabled().Where(m => m.Id.Language == language).ToList();
+        MethodId? sole = methods.Count == 1 && ((language & 0x3FF) == 0x04 || InputMethods.Active(20) == methods[0].Id)
+            ? methods[0].Id : null;
+        return new ImeSnapshot(layout, open is null ? null : open != 0, (int?)conversion, kind,
+            methods.Count > 1 ? InputMethods.Active(20) : null, sole);
     }
 
     /// <summary>Brings the target to the wanted state and confirms it by reading back.</summary>
-    public bool Apply(nint target, InputState wanted, CancellationToken cancel = default)
+    public bool Apply(nint target, InputState wanted, CancellationToken cancel = default, InputTarget? origin = null)
     {
-        if (wanted == InputState.Unknown) return false;
-        if (Read(target).State.Meets(wanted)) return true;
+        if (wanted == InputState.Unknown || origin is { IsCurrent: false }) return false;
+        if (Read(target).IdentifiedState.Meets(wanted)) return true;
 
         if (wanted.Method() is { } method)
         {
-            if (!SwitchMethod(target, method, cancel)) return false;
-            if (Read(target).State == wanted) return true;
+            if (!InputMethods.Enabled().Any(m => m.Id == method) || !SwitchMethod(target, method, cancel, origin)) return false;
+            if (Read(target).IdentifiedState == wanted) return true;
             if ((method.Language & 0x3FF) != 0x04) return false;
         }
         if (wanted == InputState.EnglishKeyboard || wanted.Language() is not null)
         {
             nint layout = wanted.Language() is { } language ? Layouts().FirstOrDefault(l => (int)(l & 0xFFFF) == language) : FindLayout(chinese: false);
-            return layout != 0 && SwitchLayout(target, layout, cancel);
+            return layout != 0 && SwitchLayout(target, layout, cancel, origin);
         }
 
         var mode = wanted.General();
         if (!Read(target).IsChineseLayout)
         {
             nint chinese = FindLayout(chinese: true);
-            if (chinese == 0 || !SwitchLayout(target, chinese, cancel)) return false;
+            if (chinese == 0 || !SwitchLayout(target, chinese, cancel, origin)) return false;
         }
 
         // A freshly activated IME can overwrite the mode once while it loads, so require it to hold.
         for (int attempt = 0; attempt < 6 && !cancel.IsCancellationRequested; attempt++)
         {
-            if (!Read(target).State.Meets(wanted)) SetMode(target, mode);
+            if (!Read(target).IdentifiedState.Meets(wanted))
+            {
+                if (origin is { IsCurrent: false }) return false;
+                SetMode(target, mode);
+            }
             Thread.Sleep(attempt == 0 ? 15 : 40);
-            if (Read(target).State.Meets(wanted))
+            if (Read(target).IdentifiedState.Meets(wanted))
             {
                 Thread.Sleep(25);
-                if (Read(target).State.Meets(wanted)) return true;
+                if (Read(target).IdentifiedState.Meets(wanted)) return true;
             }
         }
         return false;
@@ -135,7 +150,7 @@ public sealed class ImeController
             Control(target, Native.IMC_SETCONVERSIONMODE, mode | Native.IME_CMODE_NATIVE | ChinesePunctuation);
     }
 
-    private bool SwitchMethod(nint target, MethodId method, CancellationToken cancel)
+    private bool SwitchMethod(nint target, MethodId method, CancellationToken cancel, InputTarget? origin)
     {
         uint thread = Native.GetWindowThreadProcessId(target, out _);
         // Windows keeps calling a method active after a switch to another language's keyboard, and does nothing
@@ -143,9 +158,9 @@ public sealed class ImeController
         if ((Native.GetKeyboardLayout(thread) & 0xFFFF) != method.Language)
         {
             nint layout = Layouts().FirstOrDefault(l => (int)(l & 0xFFFF) == method.Language);
-            if (layout == 0 || !SwitchLayout(target, layout, cancel)) return false;
+            if (layout == 0 || !SwitchLayout(target, layout, cancel, origin)) return false;
         }
-        if (InputMethods.Active() != method && !InputMethods.Activate(method)) return false;
+        if (InputMethods.Active() != method && (origin is { IsCurrent: false } || !InputMethods.Activate(method))) return false;
         var clock = Stopwatch.StartNew();
         while (clock.ElapsedMilliseconds < 400 && !cancel.IsCancellationRequested)
         {
@@ -155,9 +170,10 @@ public sealed class ImeController
         return false;
     }
 
-    private bool SwitchLayout(nint target, nint layout, CancellationToken cancel)
+    private bool SwitchLayout(nint target, nint layout, CancellationToken cancel, InputTarget? origin)
     {
         uint thread = Native.GetWindowThreadProcessId(target, out _);
+        if (origin is { IsCurrent: false }) return false;
         Native.PostMessageW(target, Native.WM_INPUTLANGCHANGEREQUEST, 0, layout);
         var clock = Stopwatch.StartNew();
         while (clock.ElapsedMilliseconds < 400 && !cancel.IsCancellationRequested)

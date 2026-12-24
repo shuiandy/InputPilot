@@ -47,6 +47,13 @@ public static class InputStates
     /// <summary>A wish for "Chinese" is met by any Chinese input method; one for a certain method only by that one.</summary>
     public static bool Meets(this InputState state, InputState wanted) => state == wanted || state.General() == wanted;
 
+    // General and previously configured states must stay visible as the set of installed methods changes.
+    public static IReadOnlyList<InputState> CycleOptions(IEnumerable<InputState> installed, IEnumerable<InputState> saved) =>
+        [.. installed.SelectMany(s => new[] { s.General(), s }).Concat(saved).Distinct()];
+
+    public static IReadOnlyList<InputState> ChangeCycle(IReadOnlyList<InputState> cycle, InputState state, bool include) =>
+        include ? [.. cycle.Where(s => !s.Meets(state) && !state.Meets(s)), state] : [.. cycle.Where(s => s != state)];
+
     /// <summary>The states the user can switch to with what is installed now.</summary>
     public static IReadOnlyList<InputState> Installed() => For(ImeController.Layouts().Select(l => (int)(l & 0xFFFF)), InputMethods.Choices);
 

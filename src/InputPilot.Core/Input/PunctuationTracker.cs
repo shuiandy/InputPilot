@@ -30,7 +30,7 @@ public sealed class PunctuationTracker
     private long _changedAt = long.MinValue / 2;
     private bool _navigated, _windowSeen;
 
-    public void Reset() => (_letters, _navigated) = (0, false);
+    public void Reset() => (_letters, _navigated, _windowSeen, _changedAt) = (0, false, false, long.MinValue / 2);
 
     /// <param name="candidates">Whether the IME's candidate window is visible.</param>
     public KeyDecision KeyDown(int vk, bool shift, bool otherModifier, bool capsLock, bool candidates, long now)
