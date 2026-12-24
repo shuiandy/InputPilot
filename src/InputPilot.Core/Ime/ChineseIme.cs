@@ -1,47 +1,24 @@
-using Microsoft.Win32;
-
 namespace InputPilot.Core.Ime;
 
+/// <summary>Input methods signal "English mode" in different ways, see <see cref="ImeSnapshot"/>.</summary>
 public enum ImeKind { Other, MicrosoftPinyin, WeChat }
 
-/// <summary>Which Chinese IME Windows uses for Simplified Chinese, read from the user's text-service settings.</summary>
 public static class ChineseIme
 {
-    private const string WeChatClsid = "{86598FB9-66A2-463E-B9C2-AEB906D477AD}";
-    private const string PinyinClsid = "{81D4E9C9-1D3B-41BC-9E6C-4B40BF79E35E}";
-    private const string AssemblyKey =
-        @"Software\Microsoft\CTF\Assemblies\0x00000804\{34745C63-B2F0-4784-8B67-5E12C8701A31}";
+    private static readonly Guid WeChat = new("86598FB9-66A2-463E-B9C2-AEB906D477AD"), Pinyin = new("81D4E9C9-1D3B-41BC-9E6C-4B40BF79E35E");
 
-    private static readonly Lock Gate = new();
-    private static ImeKind _kind;
-    private static long _expires;
+    /// <summary>The one in use, or while another keyboard is, the only one there is.</summary>
+    public static ImeKind Current => Find(0);
 
-    public static ImeKind Current
+    /// <summary>Same, from what was read lately. For the keyboard hook, which must not wait.</summary>
+    public static ImeKind Recent => Find(1000);
+
+    private static ImeKind Find(int maxAgeMs)
     {
-        get
-        {
-            lock (Gate)
-            {
-                if (Environment.TickCount64 >= _expires)
-                {
-                    _kind = Detect();
-                    _expires = Environment.TickCount64 + 5000;
-                }
-                return _kind;
-            }
-        }
+        var chinese = InputMethods.Enabled().Where(m => (m.Id.Language & 0x3FF) == 0x04).ToList();
+        if (chinese.Count < 2) return chinese.Count == 1 ? Classify(chinese[0].Id.Clsid) : ImeKind.Other;
+        return InputMethods.Active(maxAgeMs) is { } active && (active.Language & 0x3FF) == 0x04 ? Classify(active.Clsid) : ImeKind.Other;
     }
 
-    public static ImeKind Classify(string? clsid) => clsid?.ToUpperInvariant() switch
-    {
-        WeChatClsid => ImeKind.WeChat,
-        PinyinClsid => ImeKind.MicrosoftPinyin,
-        _ => ImeKind.Other,
-    };
-
-    private static ImeKind Detect()
-    {
-        using var key = Registry.CurrentUser.OpenSubKey(AssemblyKey);
-        return Classify(key?.GetValue("Default") as string);
-    }
+    public static ImeKind Classify(Guid clsid) => clsid == WeChat ? ImeKind.WeChat : clsid == Pinyin ? ImeKind.MicrosoftPinyin : ImeKind.Other;
 }

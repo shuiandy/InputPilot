@@ -40,7 +40,7 @@ public sealed class AddressBarReader
                 }
                 // While the bar has focus its text is whatever is being typed, so keep the last real location.
                 bool focused = entry.Bar.CurrentHasKeyboardFocus != 0;
-                string? site = focused && entry.Site is not null ? entry.Site : SiteMatcher.Normalize(Value(entry.Bar));
+                string? site = focused && entry.Site is not null ? entry.Site : SiteMatcher.Normalize(Value(entry.Bar), query: true);
                 _bars[window] = (entry.Bar, site);
                 return new BrowserLocation(site, focused);
             }

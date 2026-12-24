@@ -1,24 +1,104 @@
 using System.Diagnostics;
+using System.Drawing;
+using System.Globalization;
+using System.Text.RegularExpressions;
+using InputPilot.Core.Config;
 using InputPilot.Core.Ime;
+using InputPilot.Core.Input;
 
 namespace InputPilot.Services;
 
-public static class Labels
+public static partial class Labels
 {
-    public static readonly InputState[] States = [InputState.Chinese, InputState.English, InputState.EnglishKeyboard];
-    public static readonly string[] StateNames = ["中文", "英文", "英文键盘"];
+    /// <summary>What the user can choose from: the states of the installed keyboards.</summary>
+    public static IReadOnlyList<InputState> States => InputStates.Installed();
 
-    /// <summary>For program rules, which may leave the state open and only set the punctuation.</summary>
-    public static readonly InputState[] AppStates = [InputState.Unknown, .. States];
-    public static readonly string[] AppStateNames = ["不指定", .. StateNames];
+    /// <summary>What new rules start with.</summary>
+    public static InputState Suggested(InputState wanted) => States is var states && states.Any(s => s.Meets(wanted)) ? states.First(s => s.Meets(wanted)) : states.FirstOrDefault();
 
-    public static string Of(InputState state) => state switch
+    /// <summary>The choices for an existing rule, which may name a keyboard that has been removed since.</summary>
+    public static IReadOnlyList<InputState> StatesWith(InputState current, bool optional = false) =>
+        [.. (optional ? [InputState.Unknown] : Array.Empty<InputState>()), .. States.Append(current).Where(s => s != InputState.Unknown).Distinct()];
+
+    public static List<string> Names(IEnumerable<InputState> states) => [.. states.Select(s => s == InputState.Unknown ? "不指定" : Of(s))];
+
+    /// <summary>Named after what is installed, e.g. 微信输入法 中文.</summary>
+    public static string Of(InputState state)
     {
-        InputState.Chinese => "中文",
-        InputState.English => "英文",
-        InputState.EnglishKeyboard => "英文键盘",
-        _ => "无法识别",
+        if (state.Method() is { } id)
+        {
+            string name = InputMethods.Name(id) ?? "未知输入法";
+            if (state.General() is InputState.Chinese or InputState.English) name += Mode(state);
+            return InputMethods.Enabled().Any(m => m.Id == id) ? name : name + "（未启用）";
+        }
+        return state switch
+        {
+            InputState.Unknown => "无法识别",
+            InputState.Chinese or InputState.English => MethodFor(0x04) + Mode(state),
+            InputState.EnglishKeyboard => KeyboardName(ImeController.Layouts().Select(l => (int)(l & 0xFFFF)).FirstOrDefault(l => (l & 0x3FF) == 0x09, 0x09)),
+            _ => MethodFor(state.Language() ?? 0) ?? KeyboardName(state.Language() ?? 0),
+        };
+    }
+
+    private static string Mode(InputState state) => state.General() == InputState.Chinese ? " 中文" : " 英文";
+
+    /// <summary>What Windows has installed, for the user to check.</summary>
+    public static string Detected()
+    {
+        var methods = InputMethods.Enabled();
+        var keyboards = ImeController.Layouts().Select(l => (int)(l & 0xFFFF)).Distinct().Where(l => methods.All(m => m.Id.Language != l)).Select(KeyboardName);
+        return string.Join("、", methods.Select(m => m.Name).Concat(keyboards));
+    }
+
+    /// <summary>The name of a language's input method. With several, a rule for just the language keeps the one in use.</summary>
+    private static string? MethodFor(int language)
+    {
+        var methods = InputMethods.Enabled().Where(m => language == 0x04 ? (m.Id.Language & 0x3FF) == 0x04 : m.Id.Language == language).ToList();
+        return methods.Count switch { 0 => language == 0x04 ? "中文输入法" : null, 1 => methods[0].Name, _ => "当前输入法" };
+    }
+
+    private static string KeyboardName(int language) => (Culture(language)?.DisplayName ?? $"0x{language:X4}") + "键盘";
+
+    /// <summary>What fits on the badge.</summary>
+    public static string Short(InputState state) => state.General() switch
+    {
+        InputState.Chinese => "中",
+        InputState.English => "英",
+        InputState.EnglishKeyboard => "EN",
+        _ => Culture(state.General().Language() ?? 0)?.TwoLetterISOLanguageName.ToUpperInvariant() ?? "?",
     };
+
+    public static Color ColorOf(InputState state, AppConfig config) =>
+        Parse(config.IndicatorColors.FirstOrDefault(c => c.State == state)?.Color)
+        ?? (state.General() is var general && general != state ? ColorOf(general, config) : DefaultColor(state));
+
+    public static Color DefaultColor(InputState state) => state switch
+    {
+        InputState.Chinese => Color.FromArgb(0xD8, 0x3B, 0x3B),
+        InputState.English => Color.FromArgb(0x2B, 0x6C, 0xD4),
+        InputState.EnglishKeyboard => Color.FromArgb(0x4A, 0x4F, 0x57),
+        _ => Color.FromArgb(0x2E, 0x8B, 0x57),
+    };
+
+    private static Color? Parse(string? text) => text is not null && HexColor().IsMatch(text)
+        ? Color.FromArgb(0xFF, Color.FromArgb(int.Parse(text.AsSpan(1), NumberStyles.HexNumber, CultureInfo.InvariantCulture))) : null;
+
+    [GeneratedRegex("^#[0-9A-Fa-f]{6}$")] private static partial Regex HexColor();
+
+    private static CultureInfo? Culture(int language)
+    {
+        if (language == 0) return null;
+        try { return CultureInfo.GetCultureInfo(language); }
+        catch (CultureNotFoundException) { return null; }
+    }
+
+    /// <summary>"RCtrl x2" becomes 双击右 Ctrl; combinations stay as they are.</summary>
+    public static string Keys(string keys)
+    {
+        if (ModifierTap.Parse(keys) is not { } tap) return keys;
+        string names = string.Join(" + ", (tap with { Twice = false }).ToString().Split('+').Select(k => (k[0] == 'L' ? "左 " : "右 ") + k[1..]));
+        return (tap.Twice ? "双击" : "单按") + names;
+    }
 
     public static string ProgramName(string? path, string process)
     {

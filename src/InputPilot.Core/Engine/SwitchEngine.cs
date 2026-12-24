@@ -32,6 +32,10 @@ public sealed class SwitchEngine : IDisposable
     private readonly PunctuationFilter _punctuation;
     private volatile bool _reset;
     private int _requested;
+    private readonly Lock _stateGate = new();
+    private InputState _state, _stateBefore;
+    private long _stateChangedAt;
+    private bool? _capsLock;
 
     public SwitchEngine(ConfigStore config)
     {
@@ -43,6 +47,8 @@ public sealed class SwitchEngine : IDisposable
     /// <summary>Raised on the worker thread.</summary>
     public event Action<EngineStatus>? StatusChanged;
     public event Action<Exception>? Failed;
+    /// <summary>Raised on the worker thread with the new Caps Lock setting.</summary>
+    public event Action<bool>? CapsLockChanged;
 
     public void Start()
     {
@@ -59,6 +65,27 @@ public sealed class SwitchEngine : IDisposable
     {
         Interlocked.Exchange(ref _requested, (int)state);
         _signal.Set();
+    }
+
+    /// <summary>Carries out a shortcut that switches the state. False for one that does something else.</summary>
+    /// <param name="since">When its keys went down; what the IME did because of them does not count.</param>
+    public bool Run(ShortcutAction action, long since)
+    {
+        if (action == ShortcutAction.ToggleEnabled) return false;
+        if (action != ShortcutAction.Cycle) { Request((InputState)(int)action); return true; }
+        var cycle = _config.Current.Cycle;
+        if (cycle.Count == 0) return true;
+        InputState now;
+        lock (_stateGate) now = _stateChangedAt >= since ? _stateBefore : _state;
+        if ((InputState)Volatile.Read(ref _requested) is var pending and not InputState.Unknown) now = pending;
+        Request(cycle[(cycle.ToList().FindIndex(s => now.Meets(s)) + 1) % cycle.Count]);
+        return true;
+    }
+
+    private void Remember(InputState state)
+    {
+        lock (_stateGate)
+            if (state != _state) (_stateBefore, _state, _stateChangedAt) = (_state, state, Environment.TickCount64);
     }
 
     private void OnConfigChanged() { _reset = true; _signal.Set(); }
@@ -99,7 +126,10 @@ public sealed class SwitchEngine : IDisposable
     {
         var config = _config.Current;
         if (_reset) { _reset = false; _policy.Reset(); }
-        if (resolver.Resolve(Native.GetForegroundWindow(), config.Terminal.Count > 0) is not { } context) return last;
+        bool caps = (GetKeyState(0x14) & 1) != 0;
+        if (_capsLock is { } before && before != caps) CapsLockChanged?.Invoke(caps);
+        _capsLock = caps;
+        if (resolver.Resolve(Native.GetForegroundWindow(), config.Terminal.Any(r => r.Enabled)) is not { } context) return last;
 
         nint target = ImeController.FocusTarget(context.Window);
         long now = Environment.TickCount64;
@@ -119,13 +149,15 @@ public sealed class SwitchEngine : IDisposable
         {
             // Some IMEs switch by themselves when Shift is released, so act after the shortcut's keys are up.
             for (int i = 0; i < 150 && ModifierDown(); i++) Thread.Sleep(10);
-            _policy.Choose(requested);
+            _policy.Choose(requested, Environment.TickCount64);
             _ime.Apply(target, requested, _stop.Token);
             current = _ime.Read(target).State;
             _policy.Observe(current, Environment.TickCount64);
         }
 
-        bool punctuation = config.Enabled && current == InputState.Chinese && config.App(context.Process)?.EnglishPunctuation == true;
+        Remember(current);
+
+        bool punctuation = config.Enabled && current.General() == InputState.Chinese && config.App(context.Process)?.EnglishPunctuation == true;
         _punctuation.SetWindow(punctuation ? context.Window : 0);
 
         bool announce = entered || requested != InputState.Unknown || last?.State != current;
@@ -153,4 +185,5 @@ public sealed class SwitchEngine : IDisposable
     [DllImport("user32.dll")] private static extern bool PostThreadMessageW(uint thread, uint msg, nint wParam, nint lParam);
     [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
     [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int vk);
+    [DllImport("user32.dll")] private static extern short GetKeyState(int vk);
 }

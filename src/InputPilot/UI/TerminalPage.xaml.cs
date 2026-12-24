@@ -11,12 +11,13 @@ public sealed partial class TerminalPage : Page
 {
     private static readonly HashSet<string> Shells = new(StringComparer.OrdinalIgnoreCase) { "pwsh", "powershell", "cmd", "bash", "zsh", "fish", "nu" };
     private readonly ConfigStore _config = App.Current.Config;
+    private readonly IReadOnlyList<Core.Ime.InputState> _states = Labels.States;
 
     public TerminalPage()
     {
         InitializeComponent();
-        NewState.ItemsSource = Labels.StateNames;
-        NewState.SelectedIndex = 0;
+        NewState.ItemsSource = Labels.Names(_states);
+        NewState.SelectedIndex = _states.Count > 0 ? 0 : -1;
         Loaded += (_, _) => { _config.Changed += OnConfig; Refresh(); };
         Unloaded += (_, _) => _config.Changed -= OnConfig;
     }
@@ -26,8 +27,9 @@ public sealed partial class TerminalPage : Page
     private void Refresh()
     {
         var rules = _config.Current.Terminal;
-        Rules.ItemsSource = rules.Select(r => new RuleItem(r.Program, r.Program,
-            Shells.Contains(r.Program) ? "命令行，运行没有规则的程序时也生效" : "运行期间生效", r.State, s => _config.SetTerminalRule(r.Program, s))).ToList();
+        Rules.ItemsSource = rules.Select(r => new SwitchableRuleItem(r.Program,
+            Shells.Contains(r.Program) ? "命令行，运行没有规则的程序时也生效" : "运行期间生效", r.State, r.Enabled,
+            s => _config.SetTerminalRule(r.Program, s), on => _config.SetTerminalEnabled(r.Program, on))).ToList();
         Empty.Visibility = rules.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -55,8 +57,8 @@ public sealed partial class TerminalPage : Page
         string name = ProgramFinder.Plain(Program.Text.Trim());
         bool valid = name.Length > 0 && !name.Any(c => c is ' ' or '\\' or '/' or '"');
         Error.Visibility = valid ? Visibility.Collapsed : Visibility.Visible;
-        if (!valid) return;
-        _config.SetTerminalRule(name, Labels.States[NewState.SelectedIndex]);
+        if (!valid || NewState.SelectedIndex < 0) return;
+        _config.SetTerminalRule(name, _states[NewState.SelectedIndex]);
         Program.Text = "";
     }
 

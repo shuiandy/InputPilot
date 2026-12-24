@@ -1,28 +1,38 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using InputPilot.Core.Ime;
+using InputPilot.Core.Input;
 
 namespace InputPilot.Core.Config;
 
 /// <summary>What to do in a program that has no rule.</summary>
-public enum DefaultAction { RestoreLast, Keep, Chinese, English, EnglishKeyboard }
+public enum DefaultAction { RestoreLast, Keep, Chinese, English, EnglishKeyboard, Other }
 
-public enum IndicatorPosition { Caret, BottomCenter, Off }
+public enum IndicatorPosition { Caret, BottomCenter, Off, Mouse, WindowTop, WindowCenter, ScreenTopRight, ScreenBottomRight }
 
-/// <summary>What a global shortcut does.</summary>
-public enum ShortcutAction { Chinese = 1, English, EnglishKeyboard, ToggleEnabled }
+public enum IndicatorSize { Small, Medium, Large }
 
+/// <param name="Color">"#RRGGBB"</param>
+public sealed record StateColor(InputState State, string Color);
+
+/// <summary>Regex is matched against "host/path?query".</summary>
+public enum SiteRuleKind { WithSubdomains, ExactHost, Regex }
+
+/// <summary>What a global shortcut does. Switching to a state has that state's number, also for other keyboards.</summary>
+public enum ShortcutAction { Chinese = 1, English, EnglishKeyboard, ToggleEnabled, Cycle }
+
+/// <param name="Keys">A <see cref="KeyCombo"/> or a <see cref="ModifierTap"/>.</param>
 public sealed record Shortcut(ShortcutAction Action, string Keys);
 
 /// <param name="State">Unknown means the rule does not decide the state, only the punctuation.</param>
 /// <param name="EnglishPunctuation">Type English punctuation while the Chinese IME is on.</param>
-public sealed record AppRule(string Process, string Name, InputState State, bool EnglishPunctuation = false);
+public sealed record AppRule(string Process, string Name, InputState State, bool EnglishPunctuation = false, bool HideIndicator = false);
 
 /// <summary>Pattern is a host ("github.com", which also covers its subdomains) with an optional path prefix.</summary>
-public sealed record SiteRule(string Pattern, InputState State);
+public sealed record SiteRule(string Pattern, InputState State, SiteRuleKind Kind = SiteRuleKind.WithSubdomains, bool Enabled = true);
 
 /// <summary>Program is a command-line program's name without ".exe", such as "claude" or "nvim".</summary>
-public sealed record TerminalRule(string Program, InputState State);
+public sealed record TerminalRule(string Program, InputState State, bool Enabled = true);
 
 /// <summary>Immutable settings; edits replace the whole object so the engine thread always sees a consistent copy.</summary>
 public sealed record AppConfig
@@ -33,6 +43,28 @@ public sealed record AppConfig
     public IReadOnlyList<TerminalRule> Terminal { get; init; } = [];
     public DefaultAction Default { get; init; } = DefaultAction.RestoreLast;
 
+    /// <summary>The state for <see cref="DefaultAction.Other"/>: another keyboard or a certain input method.</summary>
+    public InputState DefaultOther { get; init; }
+
+    /// <summary>The fixed state for programs without a rule, or null when there is none.</summary>
+    [JsonIgnore]
+    public InputState? DefaultState => Default switch
+    {
+        DefaultAction.Chinese => InputState.Chinese,
+        DefaultAction.English => InputState.English,
+        DefaultAction.EnglishKeyboard => InputState.EnglishKeyboard,
+        DefaultAction.Other when DefaultOther != InputState.Unknown => DefaultOther,
+        _ => null,
+    };
+
+    public AppConfig WithDefaultState(InputState state) => state switch
+    {
+        InputState.Chinese => this with { Default = DefaultAction.Chinese },
+        InputState.English => this with { Default = DefaultAction.English },
+        InputState.EnglishKeyboard => this with { Default = DefaultAction.EnglishKeyboard },
+        _ => this with { Default = DefaultAction.Other, DefaultOther = state },
+    };
+
     /// <summary>State while the browser address bar has focus; Unknown means treat it like the page.</summary>
     public InputState AddressBar { get; init; } = InputState.Unknown;
 
@@ -40,6 +72,15 @@ public sealed record AppConfig
     public bool RestoreManual { get; init; }
 
     public IndicatorPosition Indicator { get; init; } = IndicatorPosition.Caret;
+    public IndicatorSize IndicatorSize { get; init; } = IndicatorSize.Medium;
+    public IReadOnlyList<StateColor> IndicatorColors { get; init; } = [];
+
+    /// <summary>Keep the indicator on screen instead of showing it only after a change.</summary>
+    public bool IndicatorAlways { get; init; }
+    public bool ShowCapsLock { get; init; } = true;
+
+    /// <summary>What the cycle shortcut goes through.</summary>
+    public IReadOnlyList<InputState> Cycle { get; init; } = [InputState.Chinese, InputState.English];
     public IReadOnlyList<Shortcut> Shortcuts { get; init; } = [];
 
     public AppRule? App(string process) => Apps.FirstOrDefault(r => r.Process.Equals(process, StringComparison.OrdinalIgnoreCase));
@@ -51,7 +92,7 @@ public sealed class ConfigStore
     {
         WriteIndented = true,
         Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-        Converters = { new JsonStringEnumConverter() },
+        Converters = { new InputStateConverter(), new ShortcutActionConverter(), new JsonStringEnumConverter() },
     };
 
     private readonly Lock _gate = new();
@@ -87,51 +128,85 @@ public sealed class ConfigStore
         Changed?.Invoke();
     }
 
-    /// <summary>Null removes the rule, including its punctuation setting.</summary>
+    /// <summary>Null removes the rule, including its other settings.</summary>
     public void SetAppRule(string process, string name, InputState? state) =>
         ChangeApp(process, rule => state is { } s ? (rule ?? new AppRule(process, name, s)) with { State = s } : null);
 
-    public void SetAppPunctuation(string process, string name, bool english) => ChangeApp(process, rule =>
-        !english && (rule is null || rule.State == InputState.Unknown) ? null
-        : (rule ?? new AppRule(process, name, InputState.Unknown)) with { EnglishPunctuation = english });
+    public void SetAppPunctuation(string process, string name, bool english) =>
+        ChangeApp(process, rule => OrNothing((rule ?? new AppRule(process, name, InputState.Unknown)) with { EnglishPunctuation = english }));
 
-    /// <summary>Edits in place so that a rule does not jump to the end of the list.</summary>
-    private void ChangeApp(string process, Func<AppRule?, AppRule?> change) => Update(c =>
-    {
-        var old = c.App(process);
-        var next = change(old);
-        if (next == old) return c;
-        return c with
-        {
-            Apps = old is null ? [.. c.Apps, next!]
-                : next is null ? [.. c.Apps.Where(r => r != old)]
-                : [.. c.Apps.Select(r => r == old ? next : r)],
-        };
-    });
+    public void SetAppIndicator(string process, string name, bool hide) =>
+        ChangeApp(process, rule => OrNothing((rule ?? new AppRule(process, name, InputState.Unknown)) with { HideIndicator = hide }));
 
-    /// <summary>Null removes the shortcut. A combination belongs to one action, so it is taken away from any other.</summary>
+    private static AppRule? OrNothing(AppRule rule) => rule is { State: InputState.Unknown, EnglishPunctuation: false, HideIndicator: false } ? null : rule;
+
+    private void ChangeApp(string process, Func<AppRule?, AppRule?> change) =>
+        Update(c => c with { Apps = Edit(c.Apps, r => Same(r.Process, process), change) });
+
+    /// <summary>Null removes the shortcut. Keys belong to one action, so they are taken away from any other.</summary>
     public void SetShortcut(ShortcutAction action, string? keys) => Update(c => c with
     {
-        Shortcuts = [.. c.Shortcuts.Where(s => s.Action != action && (keys is null || !Same(s.Keys, keys))),
+        Shortcuts = [.. c.Shortcuts.Where(s => s.Action != action && (keys is null || !ModifierTap.Conflict(s.Keys, keys))),
                      .. keys is not null ? new[] { new Shortcut(action, keys) } : []],
     });
 
-    public void SetSiteRule(string pattern, InputState? state) => Update(c => c with
-    {
-        Sites = [.. c.Sites.Where(r => !Same(r.Pattern, pattern)),
-                 .. state is { } s ? new[] { new SiteRule(pattern, s) } : []],
-    });
+    /// <summary>Null removes the rule. A rule keeps its place and its other settings when the state changes.</summary>
+    public void SetSiteRule(string pattern, InputState? state, SiteRuleKind? kind = null) => ChangeSite(pattern, rule =>
+        state is not { } s ? null : (rule ?? new SiteRule(pattern, s)) with { State = s, Kind = kind ?? rule?.Kind ?? SiteRuleKind.WithSubdomains });
 
-    public void SetTerminalRule(string program, InputState? state) => Update(c =>
+    public void SetSiteEnabled(string pattern, bool enabled) => ChangeSite(pattern, rule => rule is null ? null : rule with { Enabled = enabled });
+
+    private void ChangeSite(string pattern, Func<SiteRule?, SiteRule?> change) =>
+        Update(c => c with { Sites = Edit(c.Sites, r => Same(r.Pattern, pattern), change) });
+
+    public void SetTerminalRule(string program, InputState? state) => ChangeTerminal(program, rule =>
+        state is not { } s ? null : (rule ?? new TerminalRule(program, s)) with { State = s });
+
+    public void SetTerminalEnabled(string program, bool enabled) => ChangeTerminal(program, rule => rule is null ? null : rule with { Enabled = enabled });
+
+    private void ChangeTerminal(string program, Func<TerminalRule?, TerminalRule?> change) =>
+        Update(c => c with { Terminal = Edit(c.Terminal, r => Same(r.Program, program), change) });
+
+    /// <summary>Changes, adds or removes one item without moving the others.</summary>
+    private static IReadOnlyList<T> Edit<T>(IReadOnlyList<T> list, Func<T, bool> isIt, Func<T?, T?> change) where T : class
     {
-        bool exists = c.Terminal.Any(r => Same(r.Program, program));
-        return c with
+        var old = list.FirstOrDefault(isIt);
+        var next = change(old);
+        if (next == old) return list;
+        return old is null ? [.. list, next!] : next is null ? [.. list.Where(r => r != old)] : [.. list.Select(r => r == old ? next : r)];
+    }
+
+    public void Export(string path) => File.WriteAllText(path, JsonSerializer.Serialize(_current, Json));
+
+    /// <summary>Replaces all settings with those in the file. False when the file is not an InputPilot settings file.</summary>
+    public bool Import(string path)
+    {
+        AppConfig? imported;
+        try
         {
-            Terminal = state is not { } s ? [.. c.Terminal.Where(r => !Same(r.Program, program))]
-                : exists ? [.. c.Terminal.Select(r => Same(r.Program, program) ? r with { State = s } : r)]
-                : [.. c.Terminal, new TerminalRule(program, s)],
+            string text = File.ReadAllText(path);
+            // Any other JSON object would read as "no rules at all" and wipe the user's settings.
+            using var document = JsonDocument.Parse(text);
+            if (document.RootElement.ValueKind != JsonValueKind.Object || !document.RootElement.TryGetProperty(nameof(AppConfig.Apps), out _)
+                || !document.RootElement.TryGetProperty(nameof(AppConfig.Sites), out _)) return false;
+            imported = Parse(text);
+        }
+        catch (JsonException) { return false; }
+        if (File.Exists(_path)) File.Copy(_path, _path + ".before-import", overwrite: true);
+        Update(_ => imported);
+        return true;
+    }
+
+    private static AppConfig Parse(string text)
+    {
+        var config = JsonSerializer.Deserialize<AppConfig>(text, Json) ?? new AppConfig();
+        // "null" in a hand-edited file must not reach the code that walks these lists.
+        return config with
+        {
+            Apps = config.Apps ?? [], Sites = config.Sites ?? [], Terminal = config.Terminal ?? [], Shortcuts = config.Shortcuts ?? [],
+            IndicatorColors = config.IndicatorColors ?? [], Cycle = config.Cycle ?? [],
         };
-    });
+    }
 
     private static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
@@ -140,8 +215,7 @@ public sealed class ConfigStore
         if (!File.Exists(_path)) return new AppConfig();
         try
         {
-            var config = JsonSerializer.Deserialize<AppConfig>(File.ReadAllText(_path), Json) ?? new AppConfig();
-            return config with { Apps = config.Apps ?? [], Sites = config.Sites ?? [], Terminal = config.Terminal ?? [], Shortcuts = config.Shortcuts ?? [] };
+            return Parse(File.ReadAllText(_path));
         }
         catch (JsonException)
         {

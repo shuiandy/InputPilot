@@ -10,15 +10,13 @@ namespace InputPilot.UI;
 
 public sealed partial class AppsPage : Page
 {
-    private static readonly string[] DefaultNames = ["恢复上次的状态", "不处理", "中文", "英文", "英文键盘"];
     private readonly ConfigStore _config = App.Current.Config;
+    private IReadOnlyList<Core.Ime.InputState> _currentStates = [], _defaultStates = [];
     private bool _loading;
 
     public AppsPage()
     {
         InitializeComponent();
-        CurrentState.ItemsSource = Labels.AppStateNames;
-        DefaultChoice.ItemsSource = DefaultNames;
         Loaded += (_, _) => { _config.Changed += OnConfig; App.Current.StatusChanged += Refresh; Refresh(); };
         Unloaded += (_, _) => { _config.Changed -= OnConfig; App.Current.StatusChanged -= Refresh; };
     }
@@ -30,7 +28,10 @@ public sealed partial class AppsPage : Page
         _loading = true;
         var config = _config.Current;
         PausedBar.IsOpen = !config.Enabled;
-        DefaultChoice.SelectedIndex = (int)config.Default;
+        _defaultStates = Labels.StatesWith(config.DefaultState ?? Core.Ime.InputState.Unknown);
+        DefaultChoice.ItemsSource = (string[])["恢复上次的状态", "不处理", .. Labels.Names(_defaultStates)];
+        DefaultChoice.SelectedIndex = config.DefaultState is { } fixedState ? 2 + _defaultStates.ToList().IndexOf(fixedState)
+            : config.Default == DefaultAction.RestoreLast ? 0 : 1;
         var paths = RunningPrograms().ToDictionary(p => p.Process, p => p.Path, StringComparer.OrdinalIgnoreCase);
         Rules.ItemsSource = config.Apps.Select(r => new AppRuleItem(r, _config) { Icon = ProgramIcon.Create(paths.GetValueOrDefault(r.Process)) }).ToList();
         Empty.Visibility = config.Apps.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -47,7 +48,9 @@ public sealed partial class AppsPage : Page
             CurrentCard.HeaderIcon = ProgramIcon.Create(context.ProcessPath);
             var rule = config.App(context.Process);
             CurrentPunctuation.IsChecked = rule?.EnglishPunctuation == true;
-            CurrentState.SelectedIndex = rule is null ? -1 : Array.IndexOf(Labels.AppStates, rule.State);
+            _currentStates = Labels.StatesWith(rule?.State ?? Core.Ime.InputState.Unknown, optional: true);
+            CurrentState.ItemsSource = Labels.Names(_currentStates);
+            CurrentState.SelectedIndex = rule is null ? -1 : _currentStates.ToList().IndexOf(rule.State);
         }
         _loading = false;
     }
@@ -55,7 +58,7 @@ public sealed partial class AppsPage : Page
     private void CurrentState_Changed(object sender, SelectionChangedEventArgs e)
     {
         if (_loading || CurrentState.SelectedIndex < 0 || App.Current.Status?.Context is not { } context) return;
-        _config.SetAppRule(context.Process, Labels.ProgramName(context.ProcessPath, context.Process), Labels.AppStates[CurrentState.SelectedIndex]);
+        _config.SetAppRule(context.Process, Labels.ProgramName(context.ProcessPath, context.Process), _currentStates[CurrentState.SelectedIndex]);
     }
 
     private void CurrentPunctuation_Click(object sender, RoutedEventArgs e)
@@ -67,7 +70,8 @@ public sealed partial class AppsPage : Page
     private void Default_Changed(object sender, SelectionChangedEventArgs e)
     {
         if (!_loading && DefaultChoice.SelectedIndex >= 0)
-            _config.Update(c => c with { Default = (DefaultAction)DefaultChoice.SelectedIndex });
+            _config.Update(c => DefaultChoice.SelectedIndex < 2 ? c with { Default = (DefaultAction)DefaultChoice.SelectedIndex }
+                : c.WithDefaultState(_defaultStates[DefaultChoice.SelectedIndex - 2]));
     }
 
     private void Resume_Click(object sender, RoutedEventArgs e) => _config.Update(c => c with { Enabled = true });
@@ -90,7 +94,7 @@ public sealed partial class AppsPage : Page
         AddMenu.Items.Add(browse);
     }
 
-    private void Add(string process, string name) => _config.SetAppRule(process, name, Core.Ime.InputState.English);
+    private void Add(string process, string name) => _config.SetAppRule(process, name, Labels.Suggested(Core.Ime.InputState.English));
 
     private async void Browse_Click(object sender, RoutedEventArgs e)
     {

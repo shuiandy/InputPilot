@@ -25,10 +25,11 @@
             <TextBlock Text="规则" Style="{StaticResource SectionTextStyle}"/>
             <ItemsControl x:Name="Rules">
                 <ItemsControl.ItemTemplate>
-                    <DataTemplate x:DataType="local:RuleItem">
+                    <DataTemplate x:DataType="local:SwitchableRuleItem">
                         <controls:SettingsCard Header="{x:Bind Title}" Description="{x:Bind Detail}" Margin="0,0,0,4">
                             <controls:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE756;"/></controls:SettingsCard.HeaderIcon>
                             <StackPanel Orientation="Horizontal" Spacing="8">
+                                <ToggleSwitch MinWidth="0" OnContent="" OffContent="" IsOn="{x:Bind Enabled, Mode=TwoWay}" AutomationProperties.Name="{x:Bind SwitchName}" ToolTipService.ToolTip="停用后保留规则但不生效"/>
                                 <ComboBox MinWidth="120" ItemsSource="{x:Bind States}" SelectedIndex="{x:Bind StateIndex, Mode=TwoWay}" AutomationProperties.Name="{x:Bind Title}"/>
                                 <Button Style="{StaticResource SubtleButtonStyle}" Click="Remove_Click" ToolTipService.ToolTip="删除规则" AutomationProperties.Name="删除规则">
                                     <FontIcon Glyph="&#xE74D;" FontSize="16"/>

@@ -31,6 +31,7 @@
                         <controls:SettingsCard Header="{x:Bind Title}" Description="{x:Bind Detail}" HeaderIcon="{x:Bind Icon}" Margin="0,0,0,4">
                             <StackPanel Orientation="Horizontal" Spacing="8">
                                 <CheckBox MinWidth="0" Margin="0,0,8,0" Content="英文标点" IsChecked="{x:Bind EnglishPunctuation, Mode=TwoWay}" ToolTipService.ToolTip="中文状态下打出英文标点"/>
+                                <CheckBox MinWidth="0" Margin="0,0,8,0" Content="隐藏提示" IsChecked="{x:Bind HideIndicator, Mode=TwoWay}" ToolTipService.ToolTip="在这个程序里不显示状态提示"/>
                                 <ComboBox MinWidth="120" ItemsSource="{x:Bind States}" SelectedIndex="{x:Bind StateIndex, Mode=TwoWay}" AutomationProperties.Name="{x:Bind Title}"/>
                                 <Button Style="{StaticResource SubtleButtonStyle}" Click="Remove_Click" ToolTipService.ToolTip="删除规则" AutomationProperties.Name="删除规则">
                                     <FontIcon Glyph="&#xE74D;" FontSize="16"/>

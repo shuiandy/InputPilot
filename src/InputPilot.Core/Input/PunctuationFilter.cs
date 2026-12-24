@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using InputPilot.Core.Ime;
 using InputPilot.Core.Interop;
 
 namespace InputPilot.Core.Input;
@@ -10,26 +11,28 @@ namespace InputPilot.Core.Input;
 /// </summary>
 public sealed class PunctuationFilter : IDisposable
 {
-    private const nint Own = 0x49505054;      // marks characters we type, which the hook ignores
+    private const nint Own = KeyboardHook.Own;
     private const nint Replayed = 0x49505052; // marks keys that were held back and now take their turn
     private const int CommitMs = 25, CommitTimeoutMs = 300, CommitAttempts = 3, HoldLimitMs = 2000;
     private const ushort Space = 0x20, F24 = 0x87;
-    private const string WeChatCandidates = "WeType.NativeCandidate.Direct2D.v2";
+    private const string WeChatCandidates = "WeType.NativeCandidate.Direct2D.v2", WindowsCandidates = "ApplicationFrameWindow";
+    private const int UnseenMs = 40;     // measured: without it a third of the bursts came out in the wrong order
+    private const int SettleMs = 30;     // Microsoft Pinyin hides its window up to 25 ms before the text arrives
+    private const uint InputBand = 3;    // the layer Windows shows candidates, emoji panel and touch keyboard in
 
     private readonly PunctuationTracker _tracker = new();
     private readonly HashSet<uint> _swallowed = [];
-    private readonly HookProc _proc;
     private readonly Action<Exception>? _onError;
-    private readonly List<INPUT> _held = [];
+    private readonly List<KeyboardHook.INPUT> _held = [];
     private int _heldReplayed; // the first entries of _held: older keys, held back a second time
     private int _replaying;    // replayed keys that have not come through the hook yet
     private long _holdingSince;
     private (char Character, bool Shift)? _waiting; // typed once the pinyin before it has been committed
     private MessageThread? _thread;
-    private nint _hook;
+    private KeyboardHook? _hook;
     private volatile nint _window;
 
-    public PunctuationFilter(Action<Exception>? onError = null) => (_proc, _onError) = (OnKey, onError);
+    public PunctuationFilter(Action<Exception>? onError = null) => _onError = onError;
 
     /// <summary>The window to act in, or 0 for none. Cheap to call repeatedly.</summary>
     public void SetWindow(nint window)
@@ -45,18 +48,17 @@ public sealed class PunctuationFilter : IDisposable
     {
         _tracker.Reset();
         if (_window == 0) Unhook();
-        else if (_hook == 0)
+        else if (_hook is null)
         {
-            _hook = SetWindowsHookExW(13, _proc, GetModuleHandleW(null), 0);
-            if (_hook == 0) throw new System.ComponentModel.Win32Exception();
+            _hook = new KeyboardHook(Handle, _onError);
         }
     }
 
     private void Unhook()
     {
         if (_waiting is { } waiting) Finish(waiting); else Release();
-        if (_hook != 0) UnhookWindowsHookEx(_hook);
-        _hook = 0;
+        _hook?.Dispose();
+        _hook = null;
         // Nothing passes the hook any more, so whatever is still held goes out as it is.
         if (_held.Count > 0) Send(_held);
         _held.Clear();
@@ -64,23 +66,14 @@ public sealed class PunctuationFilter : IDisposable
         (_waiting, _heldReplayed, _replaying) = (null, 0, 0);
     }
 
-    private nint OnKey(int code, nint message, ref KBDLLHOOKSTRUCT key)
-    {
-        if (code >= 0 && key.extra != Own)
-        {
-            try { if (Handle(message is 0x0100 or 0x0104, in key)) return 1; }
-            catch (Exception e) { _onError?.Invoke(e); }
-        }
-        return CallNextHookEx(0, code, message, ref key);
-    }
-
     private bool Holding => _waiting is not null || _replaying > 0 || _held.Count > 0;
 
     /// <summary>Returns true to swallow the key.</summary>
-    private bool Handle(bool down, in KBDLLHOOKSTRUCT key)
+    private bool Handle(bool down, in KeyboardHook.Key key)
     {
-        uint vk = key.vk;
-        bool replayed = key.extra == Replayed;
+        if (key.Extra is Own or KeyboardHook.Mask) return false;
+        uint vk = key.Vk;
+        bool replayed = key.Extra == Replayed;
         if (replayed && _replaying > 0 && --_replaying == 0) _thread!.Post(Release); // for keys held meanwhile
         else if (Holding && Environment.TickCount64 - _holdingSince > HoldLimitMs)
         {
@@ -93,7 +86,7 @@ public sealed class PunctuationFilter : IDisposable
         if (!down && _swallowed.Remove(vk)) return true;
         if (_waiting is not null || (Holding && !replayed))
         {
-            var input = Key((ushort)vk, (ushort)key.scan, (key.flags & 1) | (down ? 0u : 2u), Replayed);
+            var input = Key((ushort)vk, (ushort)key.Scan, (key.Flags & 1) | (down ? 0u : 2u), Replayed);
             if (replayed) _held.Insert(_heldReplayed++, input); else _held.Add(input);
             return true;
         }
@@ -107,10 +100,11 @@ public sealed class PunctuationFilter : IDisposable
         if (decision.Character is not { } character) return false;
         if (decision.CommitFirst)
         {
-            if (!Send([Key(Space, 0x39, 0), Key(Space, 0x39, 2)])) return false;
+            bool shown = CandidatesVisible();
+            if (!Send(CommitKeys())) return false;
             _waiting = (character, shift);
             _holdingSince = Environment.TickCount64;
-            _ = Task.Run(() => WaitForCommit((character, shift)));
+            _ = Task.Run(() => WaitForCommit((character, shift), shown));
         }
         else if (!Send(Character(character, shift))) return false;
         _swallowed.Add(vk);
@@ -118,16 +112,28 @@ public sealed class PunctuationFilter : IDisposable
     }
 
     /// <summary>The IME commits asynchronously; a character sent right behind the space can land in front of the text.</summary>
-    private void WaitForCommit((char Character, bool Shift) waiting)
+    private void WaitForCommit((char Character, bool Shift) waiting, bool shown)
     {
+        // Typed so fast that the window has not appeared yet: that it is not there says nothing for a while.
+        if (!shown) Thread.Sleep(UnseenMs);
         for (int attempt = 1; ; attempt++)
         {
             long start = Environment.TickCount64;
             do Thread.Sleep(CommitMs); while (CandidatesVisible() && Environment.TickCount64 - start < CommitTimeoutMs);
             if (!CandidatesVisible() || attempt == CommitAttempts) break;
-            Send([Key(Space, 0x39, 0), Key(Space, 0x39, 2)]); // the first candidate covered only part of the pinyin
+            Send(CommitKeys()); // the first candidate covered only part of the pinyin
         }
+        if (ChineseIme.Recent != ImeKind.WeChat) Thread.Sleep(SettleMs);
         _thread?.Post(() => Finish(waiting));
+    }
+
+    /// <summary>Microsoft Pinyin takes Shift+Space for its full-width shortcut, so let go of Shift for a moment.</summary>
+    private static List<KeyboardHook.INPUT> CommitKeys()
+    {
+        List<KeyboardHook.INPUT> space = [Key(Space, 0x39, 0), Key(Space, 0x39, 2)];
+        if (!Down(0x10) || ChineseIme.Recent == ImeKind.WeChat) return space;
+        var (vk, scan) = Down(0xA1) ? ((ushort)0xA1, (ushort)0x36) : ((ushort)0xA0, (ushort)0x2A);
+        return [Key(F24, 0x76, 0), Key(F24, 0x76, 2), Key(vk, scan, 2), .. space, Key(vk, scan, 0)]; // F24: not a lone tap
     }
 
     private void Finish((char Character, bool Shift) waiting)
@@ -145,7 +151,7 @@ public sealed class PunctuationFilter : IDisposable
     private void Release()
     {
         if (_waiting is not null || _replaying > 0 || _held.Count == 0) return;
-        List<INPUT> inputs = [.. _held];
+        List<KeyboardHook.INPUT> inputs = [.. _held];
         _held.Clear();
         _heldReplayed = 0;
         _holdingSince = Environment.TickCount64;
@@ -157,8 +163,15 @@ public sealed class PunctuationFilter : IDisposable
 
     private static bool CandidatesVisible()
     {
-        for (nint h = 0; (h = FindWindowExW(0, h, WeChatCandidates, null)) != 0;)
-            if (Native.IsWindowVisible(h)) return true;
+        if (ChineseIme.Recent == ImeKind.WeChat)
+        {
+            for (nint h = 0; (h = FindWindowExW(0, h, WeChatCandidates, null)) != 0;)
+                if (Native.IsWindowVisible(h)) return true;
+            return false;
+        }
+        for (nint h = 0; (h = FindWindowExW(0, h, WindowsCandidates, null)) != 0;)
+            if (Native.IsWindowVisible(h) && GetWindowBand(h, out uint band) && band == InputBand
+                && DwmGetWindowAttribute(h, 14, out int cloaked, 4) == 0 && cloaked == 0) return true;
         return false;
     }
 
@@ -166,16 +179,14 @@ public sealed class PunctuationFilter : IDisposable
     /// With Shift down an unused key goes first: the IME never sees the replaced key, and would otherwise take
     /// the release for a lone Shift tap and switch to English.
     /// </summary>
-    private static List<INPUT> Character(char character, bool shift) =>
+    private static List<KeyboardHook.INPUT> Character(char character, bool shift) =>
     [
         .. shift ? new[] { Key(F24, 0x76, 0), Key(F24, 0x76, 2) } : [],
         Key(0, character, 4), Key(0, character, 4 | 2),
     ];
 
-    private static bool Send(List<INPUT> inputs) => SendInput((uint)inputs.Count, [.. inputs], Marshal.SizeOf<INPUT>()) > 0;
-
-    private static INPUT Key(ushort vk, ushort scan, uint flags, nint extra = Own) =>
-        new() { type = 1, key = new KEYBDINPUT { vk = vk, scan = scan, flags = flags, extra = extra } };
+    private static bool Send(List<KeyboardHook.INPUT> inputs) => KeyboardHook.Send(inputs);
+    private static KeyboardHook.INPUT Key(ushort vk, ushort scan, uint flags, nint extra = Own) => KeyboardHook.Input(vk, scan, flags, extra);
 
     public void Dispose()
     {
@@ -184,16 +195,9 @@ public sealed class PunctuationFilter : IDisposable
         _thread?.Dispose();
     }
 
-    private delegate nint HookProc(int code, nint message, ref KBDLLHOOKSTRUCT key);
-    [StructLayout(LayoutKind.Sequential)] private struct KBDLLHOOKSTRUCT { public uint vk, scan, flags, time; public nint extra; }
-    [StructLayout(LayoutKind.Sequential)] private struct KEYBDINPUT { public ushort vk, scan; public uint flags, time; public nint extra; private readonly long _unionPadding; }
-    [StructLayout(LayoutKind.Sequential)] private struct INPUT { public uint type; public KEYBDINPUT key; }
-    [DllImport("user32.dll", SetLastError = true)] private static extern nint SetWindowsHookExW(int id, HookProc proc, nint module, uint thread);
-    [DllImport("user32.dll")] private static extern bool UnhookWindowsHookEx(nint hook);
-    [DllImport("user32.dll")] private static extern nint CallNextHookEx(nint hook, int code, nint message, ref KBDLLHOOKSTRUCT key);
-    [DllImport("user32.dll")] private static extern uint SendInput(uint count, INPUT[] inputs, int size);
     [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int vk);
     [DllImport("user32.dll")] private static extern short GetKeyState(int vk);
+    [DllImport("user32.dll")] private static extern bool GetWindowBand(nint hwnd, out uint band);
+    [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(nint hwnd, int attribute, out int value, int size);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern nint FindWindowExW(nint parent, nint after, string cls, string? title);
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern nint GetModuleHandleW(string? name);
 }

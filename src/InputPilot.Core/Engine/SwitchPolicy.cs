@@ -27,14 +27,7 @@ public sealed class SwitchPolicy
         InputState? remembered = _last.TryGetValue(key, out var state) ? state : null;
         _wanted = context.Rule(config) is { } rule
             ? (config.RestoreManual ? remembered ?? rule : rule)
-            : config.Default switch
-            {
-                DefaultAction.RestoreLast => remembered,
-                DefaultAction.Chinese => InputState.Chinese,
-                DefaultAction.English => InputState.English,
-                DefaultAction.EnglishKeyboard => InputState.EnglishKeyboard,
-                _ => null,
-            };
+            : config.Default == DefaultAction.RestoreLast ? remembered : config.DefaultState;
         return _wanted;
     }
 
@@ -42,13 +35,16 @@ public sealed class SwitchPolicy
     public InputState? Observe(InputState state, long now)
     {
         if (_place is not { } place || state == InputState.Unknown) return null;
-        if (_wanted is { } wanted && state != wanted && now - _enteredAt < SettleMs) return wanted;
+        if (_wanted is { } wanted && !state.Meets(wanted) && now - _enteredAt < SettleMs) return wanted;
         _last[place.Key] = state;
         return null;
     }
 
-    /// <summary>The user asked for a state by shortcut, so settling must not undo it.</summary>
-    public void Choose(InputState state) => _wanted = state;
+    /// <summary>
+    /// The user asked for a state by shortcut. It settles like a rule does, because the IME may react to the
+    /// shortcut's own keys a moment later.
+    /// </summary>
+    public void Choose(InputState state, long now) => (_wanted, _enteredAt) = (state, now);
 
     /// <summary>Forget the current place so the next look counts as entering it, e.g. after a rule was edited.</summary>
     public void Reset() => _place = null;

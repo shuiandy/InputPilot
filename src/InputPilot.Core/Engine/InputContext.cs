@@ -28,7 +28,7 @@ public sealed record InputContext(nint Window, string Process, string? ProcessPa
 
     private TerminalRule? TerminalRule(AppConfig config) =>
         Programs.Length == 0 || config.Terminal.Count == 0 ? null
-        : Programs.Split('\n').Select(name => config.Terminal.FirstOrDefault(r => r.Program.Equals(name, StringComparison.OrdinalIgnoreCase))).FirstOrDefault(r => r is not null);
+        : Programs.Split('\n').Select(name => config.Terminal.FirstOrDefault(r => r.Enabled && r.Program.Equals(name, StringComparison.OrdinalIgnoreCase))).FirstOrDefault(r => r is not null);
 }
 
 public sealed class ContextResolver(AddressBarReader? browser, TerminalReader? terminal = null)

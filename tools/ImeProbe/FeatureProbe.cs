@@ -28,7 +28,7 @@ static class FeatureProbe
         engine.StatusChanged += s => status = s;
         engine.Failed += e => Console.WriteLine("engine error: " + e);
         using var hotkeys = new HotkeyListener(store, e => Console.WriteLine("hotkey error: " + e));
-        hotkeys.Pressed += a => { pressed = a; if (a != ShortcutAction.ToggleEnabled) engine.Request((InputState)(int)a); };
+        hotkeys.Pressed += (a, since) => { pressed = a; engine.Run(a, since); };
         engine.Start();
 
         if (part == "win32") using (var host = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, "window") { UseShellExecute = false })!)
@@ -62,15 +62,45 @@ static class FeatureProbe
             }
             finally { try { host.Kill(); } catch { } }
         }
+        if (part == "taps") Taps();
+        if (part == "methods") Methods();
+        if (part == "fast") Fast();
         if (part == "chrome") Chrome();
         if (part == "terminal") Terminal();
         Console.WriteLine($"Features: {pass}/{total} passed");
         return pass == total;
 
+        // How often does fast typing end up in the wrong order? One lucky run proves nothing.
+        void Fast()
+        {
+            using var host = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, "window") { UseShellExecute = false })!;
+            try
+            {
+                nint w = Probe.WaitWindow(h => Native.WindowText(h).StartsWith("IPW:"));
+                Thread.Sleep(500); Probe.Focus(w); Thread.Sleep(1200);
+                foreach (int pause in new[] { 0, 8 })
+                {
+                    var wrong = new List<string>();
+                    for (int i = 0; i < 30; i++)
+                    {
+                        Probe.Key(0x1B, w); Probe.Key(0x78, w); Thread.Sleep(150);
+                        foreach (char c in "NIHAO,NIHAO") Probe.Key(Vk(c), w, pause);
+                        Probe.Chord([0x10], 0xBF, w);
+                        foreach (char c in "NIHAO.") Probe.Key(Vk(c), w, pause);
+                        Thread.Sleep(450);
+                        string text = Native.WindowText(w)[4..];
+                        if (text != "你好,你好?你好.") wrong.Add(text);
+                    }
+                    Check($"30 times with {pause} ms between keys, wrong: {wrong.Count} {string.Join(" | ", wrong)}", wrong.Count == 0);
+                }
+            }
+            finally { try { host.Kill(); } catch { } }
+        }
+
         void Punctuation(string name, nint w, Func<string> read, Action clear)
         {
             Probe.Focus(w);
-            for (int i = 0; i < 200 && !(status?.Context.Window == w && status.State == InputState.Chinese); i++) Thread.Sleep(10);
+            for (int i = 0; i < 200 && !(status?.Context.Window == w && status.State.General() == InputState.Chinese); i++) Thread.Sleep(10);
             Thread.Sleep(300);
             foreach (var (keys, want) in new[]
             {
@@ -97,8 +127,137 @@ static class FeatureProbe
             }
             Thread.Sleep(pause == 0 ? 600 : 250);
             string text = read();
-            Check($"{name} -> '{text}' (state {status?.State})", good(text) && status?.State == InputState.Chinese);
-            if (status?.State != InputState.Chinese) new ImeController().Apply(ImeController.FocusTarget(w), InputState.Chinese);
+            Check($"{name} -> '{text}' (state {status?.State})", good(text) && status?.State.General() == InputState.Chinese);
+            if (status?.State.General() != InputState.Chinese) new ImeController().Apply(ImeController.FocusTarget(w), InputState.Chinese);
+        }
+
+        void Taps()
+        {
+            const int LShift = 0xA0, RCtrl = 0xA3, LAlt = 0xA4;
+            bool? caps = null;
+            engine.CapsLockChanged += on => caps = on;
+            using var host = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, "window") { UseShellExecute = false })!;
+            try
+            {
+                nint w = Probe.WaitWindow(h => Native.WindowText(h).StartsWith("IPW:"));
+                Thread.Sleep(500);
+                Probe.Focus(w);
+                void Set(params (ShortcutAction Action, string Keys)[] shortcuts)
+                {
+                    store.Update(c => c with { Shortcuts = [.. shortcuts.Select(s => new InputPilot.Core.Config.Shortcut(s.Action, s.Keys))] });
+                    Thread.Sleep(700);
+                }
+                void Expect(string name, InputState want, Action act)
+                {
+                    pressed = null;
+                    act();
+                    Thread.Sleep(900); // long enough for the IME's own reaction to show
+                    Probe.Key(0x1B, w); Probe.Key(0x78, w);
+                    foreach (char c in "NIHAO ") Send(c, w);
+                    Thread.Sleep(250);
+                    string text = Native.WindowText(w)[4..];
+                    Check($"{name}: {status?.State}, typed '{text}'", status?.State == want && text.Length > 0 && text.Any(Han) == (want == InputState.Chinese));
+                }
+
+                Set((ShortcutAction.Cycle, "RCtrl"), (ShortcutAction.EnglishKeyboard, "LShift x2"));
+                Expect("start", InputState.Chinese, () => { });
+                Expect("RCtrl cycles", InputState.English, () => Probe.Tap(RCtrl, w));
+                Expect("RCtrl cycles back", InputState.Chinese, () => Probe.Tap(RCtrl, w));
+                Expect("two quick taps cycle twice", InputState.Chinese, () => { Probe.Tap(RCtrl, w); Probe.Tap(RCtrl, w); });
+                Expect("a held key does nothing", InputState.Chinese, () => Probe.Tap(RCtrl, w, 500));
+                Check("no action for a held key", pressed is null);
+                Expect("a combination does nothing", InputState.Chinese, () => Probe.Chord([RCtrl], 0x77, w));
+                Check("no action for a combination", pressed is null);
+                Expect("double Shift", InputState.EnglishKeyboard, () => { Probe.Tap(LShift, w); Probe.Tap(LShift, w); });
+                Expect("cycle from a state outside it", InputState.Chinese, () => Probe.Tap(RCtrl, w));
+
+                Set((ShortcutAction.Cycle, "LShift"));
+                for (int i = 0; i < 4; i++)
+                    Expect($"Shift, which the IME also uses, {i}", i % 2 == 0 ? InputState.English : InputState.Chinese, () => Probe.Tap(LShift, w));
+                Set((ShortcutAction.Cycle, "LAlt"));
+                Expect("Alt does not open a menu", InputState.English, () => Probe.Tap(LAlt, w));
+                Set((ShortcutAction.Cycle, "LShift x2"));
+                // New settings apply the rule again, so this starts from Chinese.
+                for (int i = 0; i < 8; i++)
+                    Expect($"double Shift cycles, {i}", i % 2 == 0 ? InputState.English : InputState.Chinese, () => { Probe.Tap(LShift, w, 20 + 15 * (i / 2)); Probe.Tap(LShift, w, 20 + 15 * (i / 2)); });
+                Set((ShortcutAction.ToggleEnabled, "LShift x2"));
+                Expect("double Shift for something else keeps the state", InputState.Chinese, () => { Probe.Tap(LShift, w); Probe.Tap(LShift, w); });
+
+                Probe.Tap(0x14, w); Thread.Sleep(500);
+                bool? first = caps;
+                Probe.Tap(0x14, w); Thread.Sleep(500);
+                Check($"Caps Lock is noticed: {first}, then {caps}", first is not null && caps is not null && first != caps);
+            }
+            finally { try { host.Kill(); } catch { } }
+        }
+
+        // Needs two Chinese input methods, one of them WeChat Input: its candidate window tells the two apart.
+        void Methods()
+        {
+            var methods = InputMethods.Choices(0x0804);
+            var weChat = methods.FirstOrDefault(m => ChineseIme.Classify(m.Id.Clsid) == ImeKind.WeChat);
+            var other = methods.FirstOrDefault(m => m != weChat);
+            if (weChat is null || other is null) { Check("two Chinese input methods are turned on", false); return; }
+            InputState wZh = InputStates.ForMethod(weChat.Id, InputState.Chinese), wEn = InputStates.ForMethod(weChat.Id, InputState.English);
+            InputState oZh = InputStates.ForMethod(other.Id, InputState.Chinese), oEn = InputStates.ForMethod(other.Id, InputState.English);
+            Console.WriteLine($"  {weChat.Name} and {other.Name}");
+            store.SetAppRule("ImeProbe.exe", "", oZh);
+            store.Update(c => c with { Cycle = [wZh, oZh] });
+            var clock = Stopwatch.StartNew();
+            for (int i = 0; i < 1000; i++) InputMethods.Active();
+            Console.WriteLine($"  asking for the active method: {clock.Elapsed.TotalMilliseconds / 1000:0.000} ms");
+            InputMethods.Activate(weChat.Id);
+            using var host = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, "window") { UseShellExecute = false })!;
+            try
+            {
+                nint w = Probe.WaitWindow(h => Native.WindowText(h).StartsWith("IPW:"));
+                Thread.Sleep(500);
+                Probe.Focus(w);
+                void Expect(string name, InputState want, Action act)
+                {
+                    act();
+                    Thread.Sleep(900);
+                    Probe.Key(0x1B, w); Probe.Key(0x78, w);
+                    foreach (char c in "NIHAO") Send(c, w);
+                    Thread.Sleep(350);
+                    bool weChatList = false;
+                    Native.EnumWindows((h, _) => { if (Native.IsWindowVisible(h) && Native.ClassName(h).StartsWith("WeType.NativeCandidate")) weChatList = true; return true; }, 0);
+                    Send(' ', w); Thread.Sleep(250);
+                    string text = Native.WindowText(w)[4..];
+                    bool chinese = want.General() == InputState.Chinese;
+                    Check($"{name}: {(status is null ? "" : InputStates.Text(status.State))}, typed '{text}', WeChat candidates {weChatList}",
+                        status?.State == want && text.Length > 0 && text.Any(Han) == chinese && weChatList == (want == wZh));
+                }
+                Action Ask(InputState state) => () => engine.Run((ShortcutAction)(int)state, Environment.TickCount64);
+                Expect("rule for the second one", oZh, () => { });
+                foreach (var (name, state) in new[] { ("WeChat Chinese", wZh), ("other English", oEn), ("WeChat English", wEn), ("other Chinese", oZh), ("other English", oEn), ("English keyboard", InputState.EnglishKeyboard), ("other Chinese", oZh), ("English keyboard", InputState.EnglishKeyboard), ("WeChat Chinese", wZh) })
+                    Expect("switch to " + name, state, Ask(state));
+                Expect("cycle", oZh, () => engine.Run(ShortcutAction.Cycle, Environment.TickCount64));
+                Expect("cycle back", wZh, () => engine.Run(ShortcutAction.Cycle, Environment.TickCount64));
+                Expect("just English keeps the method", wEn, Ask(InputState.English));
+                Expect("other Chinese", oZh, Ask(oZh));
+                Expect("just English keeps the other method", oEn, Ask(InputState.English));
+                Expect("just Chinese keeps it too", oZh, Ask(InputState.Chinese));
+
+                store.SetAppPunctuation("ImeProbe.exe", "", true);
+                Thread.Sleep(700);
+                Punctuation(other.Name, w, () => Native.WindowText(w)[4..], () => { Probe.Key(0x1B, w); Probe.Key(0x78, w); });
+                store.SetAppPunctuation("ImeProbe.exe", "", false);
+                Thread.Sleep(700);
+
+                var before = status?.State;
+                Probe.Chord([0x5B], 0x20, w); Thread.Sleep(1500);
+                Probe.Focus(w); Thread.Sleep(500);
+                Check($"Win+Space is noticed: {InputStates.Text(before ?? 0)} to {InputStates.Text(status?.State ?? 0)}", status?.State is { } now && now != before && now != InputState.Unknown);
+                foreach (var state in new[] { wZh, oZh })
+                    for (int presses = 1; presses <= 3; presses++)
+                    {
+                        engine.Run((ShortcutAction)(int)state, Environment.TickCount64); Thread.Sleep(700);
+                        for (int i = 0; i < presses; i++) { Probe.Chord([0x5B], 0x20, w); Thread.Sleep(700); Probe.Focus(w); }
+                        Expect($"Win+Space x{presses}, then back to {InputStates.Text(state)[^8..]}", state, Ask(state));
+                    }
+            }
+            finally { try { host.Kill(); } catch { } InputMethods.Activate(weChat.Id); }
         }
 
         void Chrome()

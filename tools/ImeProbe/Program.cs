@@ -153,6 +153,20 @@ static class Probe
         try { Key(vk, expected); } finally { foreach (int m in modifiers.Reverse()) Send(m, 2); }
     }
 
+    /// <summary>Presses and releases one key, telling left and right modifiers apart.</summary>
+    public static void Tap(int vk, nint expected, int hold = 40)
+    {
+        if (Native.GetForegroundWindow() != expected) throw new InvalidOperationException("Focus moved away; stopped typing.");
+        uint extended = vk is 0xA3 or 0xA5 ? 1u : 0;
+        foreach (uint flags in (uint[])[extended, extended | 2])
+        {
+            var input = new INPUT { type = 1 };
+            input.u.ki = new KEYBDINPUT { vk = (ushort)vk, scan = (ushort)MapVirtualKeyW((uint)vk, 0), flags = flags };
+            SendInput(1, [input], Marshal.SizeOf<INPUT>());
+            Thread.Sleep(hold);
+        }
+    }
+
     public static bool Focus(nint hwnd)
     {
         for (int i = 0; i < 20; i++)

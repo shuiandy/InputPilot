@@ -8,7 +8,7 @@ namespace InputPilot.Services;
 public sealed class TrayIcon : Win32Window
 {
     private const uint Callback = WM_APP + 1;
-    private const int CmdOpen = 1, CmdToggle = 2, CmdExit = 3, CmdPunctuation = 8, CmdClear = 9, CmdState = 10;
+    private const int CmdOpen = 1, CmdToggle = 2, CmdExit = 3, CmdPunctuation = 7, CmdIndicator = 8, CmdClear = 9, CmdState = 10;
     private uint _taskbarCreated;
     private nint _icon;
 
@@ -69,6 +69,7 @@ public sealed class TrayIcon : Win32Window
     {
         var config = Config.Current;
         var program = Program();
+        var choices = Labels.States;
         nint menu = CreatePopupMenu(), states = 0;
         try
         {
@@ -76,10 +77,11 @@ public sealed class TrayIcon : Win32Window
             {
                 states = CreatePopupMenu();
                 var rule = config.App(program.Process);
-                for (int i = 0; i < Labels.States.Length; i++)
-                    AppendMenuW(states, rule?.State == Labels.States[i] ? 8u : 0u, CmdState + i, Labels.StateNames[i]);
+                for (int i = 0; i < choices.Count; i++)
+                    AppendMenuW(states, rule?.State == choices[i] ? 8u : 0u, CmdState + i, Labels.Of(choices[i]));
                 AppendMenuW(states, 0x800, 0, null);
                 AppendMenuW(states, rule?.EnglishPunctuation == true ? 8u : 0u, CmdPunctuation, "中文状态下用英文标点");
+                AppendMenuW(states, rule?.HideIndicator == true ? 8u : 0u, CmdIndicator, "不显示状态提示");
                 AppendMenuW(states, 0x800, 0, null);
                 AppendMenuW(states, rule is null ? 1u : 0u, CmdClear, "取消规则");
                 AppendMenuW(menu, 0x10, states, $"为“{Labels.ProgramName(program.ProcessPath, program.Process).Replace("&", "&&")}”设置");
@@ -101,9 +103,12 @@ public sealed class TrayIcon : Win32Window
             else if (command == CmdPunctuation && program is not null)
                 Config.SetAppPunctuation(program.Process, Labels.ProgramName(program.ProcessPath, program.Process),
                     config.App(program.Process)?.EnglishPunctuation != true);
+            else if (command == CmdIndicator && program is not null)
+                Config.SetAppIndicator(program.Process, Labels.ProgramName(program.ProcessPath, program.Process),
+                    config.App(program.Process)?.HideIndicator != true);
             else if (command >= CmdClear && program is not null)
                 Config.SetAppRule(program.Process, Labels.ProgramName(program.ProcessPath, program.Process),
-                    command == CmdClear ? null : Labels.States[command - CmdState]);
+                    command == CmdClear ? null : choices[command - CmdState]);
         }
         finally { DestroyMenu(menu); }
     }
