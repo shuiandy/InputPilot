@@ -8,7 +8,7 @@ using Microsoft.UI.Xaml.Media;
 namespace InputPilot.UI;
 
 /// <summary>A row of ready-made colors to click on, and a button for any other.</summary>
-public sealed partial class ColorChoice : StackPanel
+public sealed partial class ColorChoice : FlowPanel
 {
     private readonly List<(BadgeColors Colors, Border Ring)> _presets = [];
     private readonly BadgeLook _sample;
@@ -22,7 +22,6 @@ public sealed partial class ColorChoice : StackPanel
     /// <param name="sample">The state that shows what the colors look like.</param>
     public ColorChoice(string name, InputState sample)
     {
-        Orientation = Orientation.Horizontal;
         Spacing = 2;
         foreach (var pair in IndicatorPalette.Presets)
         {

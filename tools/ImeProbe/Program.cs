@@ -192,7 +192,7 @@ static class Probe
 
     public static void Chord(int modifier, int vk, nint expected) => Chord([modifier], vk, expected);
 
-    public static void Chord(int[] modifiers, int vk, nint expected)
+    public static void Chord(int[] modifiers, int vk, nint expected, Action? beforeRelease = null)
     {
         void Send(int m, uint flags)
         {
@@ -202,7 +202,7 @@ static class Probe
             Thread.Sleep(10);
         }
         foreach (int m in modifiers) Send(m, 0);
-        try { Key(vk, expected); } finally { foreach (int m in modifiers.Reverse()) Send(m, 2); }
+        try { Key(vk, expected); beforeRelease?.Invoke(); } finally { foreach (int m in modifiers.Reverse()) Send(m, 2); }
     }
 
     /// <summary>Presses and releases one key, telling left and right modifiers apart.</summary>

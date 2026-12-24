@@ -11,15 +11,14 @@
                        TextWrapping="Wrap" Margin="0,4,0,0" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
 
             <TextBlock Text="添加程序" Style="{StaticResource SectionTextStyle}"/>
-            <Grid ColumnSpacing="8">
-                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <local:FlowPanel FirstFieldMinWidth="170">
                 <TextBox x:Name="Program" PlaceholderText="程序名，如 claude、nvim、pwsh" KeyDown="Program_KeyDown" AutomationProperties.Name="程序名"/>
-                <DropDownButton Grid.Column="1" Content="正在运行">
+                <DropDownButton Content="正在运行">
                     <DropDownButton.Flyout><MenuFlyout x:Name="RunningMenu" Opening="RunningMenu_Opening" Placement="BottomEdgeAlignedRight"/></DropDownButton.Flyout>
                 </DropDownButton>
-                <ComboBox x:Name="NewState" Grid.Column="2" MinWidth="120" AutomationProperties.Name="输入状态"/>
-                <Button Grid.Column="3" Content="添加" Style="{StaticResource AccentButtonStyle}" Click="Add_Click"/>
-            </Grid>
+                <ComboBox x:Name="NewState" MinWidth="120" AutomationProperties.Name="输入状态"/>
+                <Button Content="添加" Style="{StaticResource AccentButtonStyle}" Click="Add_Click"/>
+            </local:FlowPanel>
             <TextBlock x:Name="Error" Text="请只填程序名，不要带路径或参数。" Visibility="Collapsed" Margin="1,4,0,0" Foreground="{ThemeResource SystemFillColorCriticalBrush}"/>
 
             <TextBlock Text="规则" Style="{StaticResource SectionTextStyle}"/>

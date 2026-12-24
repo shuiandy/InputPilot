@@ -474,7 +474,7 @@ public class RuleOptionTests
     {
         var store = Store(out string dir);
         store.SetSiteRule("^x", InputState.English, SiteRuleKind.Regex);
-        store.SetSiteEnabled("^x", false);
+        store.SetSiteEnabled("^x", false, SiteRuleKind.Regex);
         store.SetTerminalRule("claude", InputState.Chinese);
         store.SetAppIndicator("a.exe", "A", true);
         store.SetShortcut(ShortcutAction.Cycle, "RCtrl");

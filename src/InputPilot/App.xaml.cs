@@ -73,9 +73,9 @@ public partial class App : Application
         if (!Environment.GetCommandLineArgs().Contains("--minimized")) ShowWindow();
     }
 
-    private void OnShortcut(ShortcutAction action, long since)
+    private void OnShortcut(ShortcutAction action, long since, InputTarget target)
     {
-        if (_engine?.Run(action, since) != false) return;
+        if (_engine?.Run(action, since, target) != false) return;
         Config.Update(c => c with { Enabled = !c.Enabled });
         _indicator?.ShowText(Config.Current.Enabled ? "自动切换已开启" : "自动切换已暂停");
     }

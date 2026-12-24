@@ -143,7 +143,20 @@ static class EngineProbe
                     using (client)
                     {
                         var stream = client.GetStream();
-                        await stream.ReadAsync(new byte[8192]);
+                        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                        var header = new byte[8192];
+                        int used = 0;
+                        try
+                        {
+                            while (header.AsSpan(0, used).IndexOf("\r\n\r\n"u8) < 0)
+                            {
+                                if (used == header.Length) return;
+                                int count = await stream.ReadAsync(header.AsMemory(used), timeout.Token);
+                                if (count == 0) return;
+                                used += count;
+                            }
+                        }
+                        catch (Exception e) when (e is OperationCanceledException or IOException) { return; }
                         await stream.WriteAsync(head);
                         await stream.WriteAsync(body);
                     }
