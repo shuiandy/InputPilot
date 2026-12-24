@@ -14,7 +14,7 @@ static class TerminalProbe
     [DllImport("kernel32.dll")] private static extern bool CloseHandle(nint handle);
 
     /// <summary>Ends a shell and its programs. Exit code 0 makes the terminal close the tab instead of keeping it open.</summary>
-    private static void End(uint shell)
+    internal static void End(uint shell)
     {
         var processes = new SystemProcesses();
         processes.Refresh();
