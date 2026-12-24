@@ -28,6 +28,7 @@ public partial class App : Application
     public static new App Current => (App)Application.Current;
     public ConfigStore Config { get; private set; } = null!;
     public HotkeyListener Hotkeys { get; private set; } = null!;
+    public Updater Updates { get; private set; } = null!;
 
     /// <summary>The last program the user typed in; this app's own window never counts.</summary>
     public EngineStatus? Status { get; private set; }
@@ -37,10 +38,8 @@ public partial class App : Application
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
-        // A test instance with its own data folder may run next to the real one.
-        string scope = Environment.GetEnvironmentVariable("INPUTPILOT_DATA") is { Length: > 0 } ? ".Test" : "";
-        _showRequest = new EventWaitHandle(false, EventResetMode.AutoReset, "InputPilot.Show" + scope);
-        _instance = new Mutex(true, "InputPilot.Instance" + scope, out bool first);
+        _showRequest = new EventWaitHandle(false, EventResetMode.AutoReset, "InputPilot.Show" + UpdateInstall.Scope);
+        _instance = new Mutex(true, UpdateInstall.InstanceName, out bool first);
         if (!first)
         {
             _showRequest.Set();
@@ -70,7 +69,9 @@ public partial class App : Application
         Hotkeys = new HotkeyListener(Config, e => Log.Write("Hotkeys", e));
         Hotkeys.Pressed += OnShortcut;
 
+        Updates = new Updater(Config, () => _ui.TryEnqueue(() => { if (_window is null) InstallUpdate(minimized: true); }));
         if (!Environment.GetCommandLineArgs().Contains("--minimized")) ShowWindow();
+        UpdateInstall.ReportStarted();
     }
 
     private void OnShortcut(ShortcutAction action, long since, InputTarget target)
@@ -105,6 +106,12 @@ public partial class App : Application
             _window.Closed += (_, _) => _window = null; // closing frees the UI; the tray keeps running
         }
         _window.BringToFront();
+    }
+
+    /// <summary>Hands over to the downloaded version, which replaces this one and starts again.</summary>
+    public void InstallUpdate(bool minimized)
+    {
+        if (Updates.Launch(minimized)) Quit();
     }
 
     private void Quit()

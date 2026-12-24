@@ -3,8 +3,13 @@
     <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <RootNamespace>InputPilot.Core</RootNamespace>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- Where updates come from and the public key that must have signed them. A test build can set both. -->
+    <InputPilotUpdateFeed Condition="'$(InputPilotUpdateFeed)' == ''">https://api.github.com/repos/shuiandy/InputPilot/releases/latest</InputPilotUpdateFeed>
+    <InputPilotUpdateKey Condition="'$(InputPilotUpdateKey)' == ''">$(MSBuildProjectDirectory)\Update\update-key.pem</InputPilotUpdateKey>
   </PropertyGroup>
   <ItemGroup>
+    <AssemblyMetadata Include="UpdateFeed" Value="$(InputPilotUpdateFeed)" />
+    <EmbeddedResource Include="$(InputPilotUpdateKey)" LogicalName="update-key.pem" Condition="Exists('$(InputPilotUpdateKey)')" />
     <InternalsVisibleTo Include="InputPilot.Core.Tests" />
     <PackageReference Include="Interop.UIAutomationClient" Version="10.19041.0" />
   </ItemGroup>

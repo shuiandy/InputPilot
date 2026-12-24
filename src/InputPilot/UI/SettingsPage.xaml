@@ -35,6 +35,13 @@
                 </StackPanel>
             </controls:SettingsCard>
             <InfoBar x:Name="BackupResult" IsOpen="False"/>
+            <TextBlock Text="更新" Style="{StaticResource SectionTextStyle}"/>
+            <controls:SettingsCard Header="自动更新" Description="自动下载新版本，在电脑空闲时安装并重新启动">
+                <ToggleSwitch x:Name="UpdateSwitch" Toggled="Update_Toggled" AutomationProperties.Name="自动更新"/>
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Name="UpdateCard" Header="检查更新" Description=" ">
+                <Button x:Name="UpdateButton" Content="检查更新" Click="Update_Click"/>
+            </controls:SettingsCard>
             <TextBlock x:Name="Version" Margin="1,16,0,0" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
         </StackPanel>
     </ScrollViewer>

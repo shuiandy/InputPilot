@@ -33,8 +33,8 @@ public sealed partial class SettingsPage : Page
         foreach (var (action, name, detail) in _actions)
             Shortcuts.Children.Add(new SettingsCard { Header = name, Description = detail, Content = new ShortcutBox(action, name) });
         var hotkeys = App.Current.Hotkeys;
-        Loaded += (_, _) => { _config.Changed += OnConfig; hotkeys.Registered += OnConfig; Refresh(); };
-        Unloaded += (_, _) => { _config.Changed -= OnConfig; hotkeys.Registered -= OnConfig; };
+        Loaded += (_, _) => { _config.Changed += OnConfig; hotkeys.Registered += OnConfig; App.Current.Updates.Changed += OnConfig; Refresh(); };
+        Unloaded += (_, _) => { _config.Changed -= OnConfig; hotkeys.Registered -= OnConfig; App.Current.Updates.Changed -= OnConfig; };
     }
 
     private void OnConfig() => DispatcherQueue.TryEnqueue(Refresh);
@@ -47,6 +47,8 @@ public sealed partial class SettingsPage : Page
         DetectedCard.Description = Labels.Detected() is { Length: > 0 } found ? found : "没有找到，请在 Windows 设置的“语言和区域”里添加";
         RestoreSwitch.IsOn = config.RestoreManual;
         StartupSwitch.IsOn = Startup.Enabled;
+        UpdateSwitch.IsOn = config.AutoUpdate;
+        ShowUpdate(App.Current.Updates.Status);
         CycleButton.Content = config.Cycle.Count == 0 ? "没有选择" : string.Join("、", Labels.Names(config.Cycle));
         for (int i = 0; i < _actions.Length; i++)
         {
@@ -73,6 +75,32 @@ public sealed partial class SettingsPage : Page
     private void Enabled_Toggled(object sender, RoutedEventArgs e) { if (!_loading) _config.Update(c => c with { Enabled = EnabledSwitch.IsOn }); }
     private void Restore_Toggled(object sender, RoutedEventArgs e) { if (!_loading) _config.Update(c => c with { RestoreManual = RestoreSwitch.IsOn }); }
     private void Startup_Toggled(object sender, RoutedEventArgs e) { if (!_loading) Startup.Enabled = StartupSwitch.IsOn; }
+    private void Update_Toggled(object sender, RoutedEventArgs e) { if (!_loading) _config.Update(c => c with { AutoUpdate = UpdateSwitch.IsOn }); }
+
+    private void ShowUpdate(UpdateStatus update)
+    {
+        UpdateCard.Description = update.Step switch
+        {
+            UpdateStep.Checking => "正在检查…",
+            UpdateStep.Downloading => $"正在下载 {update.Version}…",
+            UpdateStep.Ready => $"{update.Version} 已下载并通过校验，重新启动后生效",
+            UpdateStep.Current => "已经是最新版本",
+            UpdateStep.NoAccess => "读取不到发布页。仓库是私有的，需要先用 GitHub CLI 登录（gh auth login）",
+            UpdateStep.Rejected => "下载的更新没有通过校验，没有安装",
+            UpdateStep.Failed => "检查更新失败，请确认网络后重试",
+            UpdateStep.NotSupported => "这个版本没有内置更新公钥，不能检查更新",
+            _ => update.RolledBack is { } version ? $"上次更新到 {version} 没有成功，已恢复原来的版本" : "还没有检查过",
+        };
+        UpdateButton.Content = update.Step == UpdateStep.Ready ? "重启并更新" : "检查更新";
+        UpdateButton.IsEnabled = update.Step is not (UpdateStep.Checking or UpdateStep.Downloading or UpdateStep.NotSupported);
+    }
+
+    private async void Update_Click(object sender, RoutedEventArgs e)
+    {
+        if (App.Current.Updates.Status.Step == UpdateStep.Ready) App.Current.InstallUpdate(minimized: false);
+        else await App.Current.Updates.CheckAsync();
+    }
+
     private async void Export_Click(object sender, RoutedEventArgs e)
     {
         var picker = new FileSavePicker(XamlRoot.ContentIslandEnvironment.AppWindowId) { SuggestedFileName = $"InputPilot-{DateTime.Now:yyyy-MM-dd}", DefaultFileExtension = ".json" };
