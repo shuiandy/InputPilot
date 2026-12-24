@@ -295,8 +295,10 @@ public class ShortcutTests
         var policy = new SwitchPolicy();
         var config = new AppConfig { Apps = [new AppRule("a.exe", "A", InputState.English)] };
         policy.Enter(new InputContext(1, "a.exe", null, null, false), config, 0);
-        policy.Choose(InputState.Chinese);
-        Assert.Null(policy.Observe(InputState.Chinese, 10));
+        policy.Choose(InputState.Chinese, 1000);
+        Assert.Null(policy.Observe(InputState.Chinese, 1010));
+        Assert.Equal(InputState.Chinese, policy.Observe(InputState.English, 1020)); // the IME reacted to the keys
+        Assert.Null(policy.Observe(InputState.English, 2000)); // later it is the user's own choice
     }
 }
 
@@ -375,5 +377,235 @@ public class SystemProcessesTests
         Assert.Contains(Path.GetFileNameWithoutExtension(own.Name), processes.CommandLine(id), StringComparison.OrdinalIgnoreCase);
         var explorer = processes.All().FirstOrDefault(p => p.Name.Equals("explorer.exe", StringComparison.OrdinalIgnoreCase));
         if (explorer.Id != 0) Assert.False(processes.IsConsoleProgram(explorer.Id));
+    }
+}
+
+public class ModifierTapTests
+{
+    private const int LShift = 0xA0, RCtrl = 0xA3, LCtrl = 0xA2;
+    private readonly ModifierTapDetector _detector = new();
+    private Modifiers _held;
+    private long _now = 1000;
+
+    private TapEvent? Down(int vk, int after = 50) { var e = _detector.Key(vk, true, _held, false, _now += after); _held |= ModifierTap.FromKey(vk); return e; }
+    private TapEvent? Up(int vk, int after = 50, bool mouse = false) { var e = _detector.Key(vk, false, _held, mouse, _now += after); _held &= ~ModifierTap.FromKey(vk); return e; }
+    private string? Tap(int vk, int after = 50) { Down(vk, after); return Up(vk)?.Tap.ToString(); }
+
+    [Fact]
+    public void Recognizes_one_and_two_taps()
+    {
+        Assert.Equal("RCtrl", Tap(RCtrl));
+        long first = _now - 50;
+        Down(RCtrl);
+        var second = Up(RCtrl);
+        Assert.Equal("RCtrl x2", second?.Tap.ToString());
+        Assert.Equal(first, second?.Since);
+        Assert.Equal("RCtrl", Tap(RCtrl));
+        Assert.Equal("RCtrl", Tap(RCtrl, after: 900));
+    }
+
+    [Fact]
+    public void Ignores_shortcuts_long_presses_and_clicks()
+    {
+        Down(LCtrl); Down('C'); Up('C'); Assert.Null(Up(LCtrl));
+        Down(LShift); Assert.Null(Up(LShift, after: 800));
+        Down(LCtrl); Assert.Null(Up(LCtrl, mouse: true));
+        Down(LShift); Down(LShift); Assert.Equal("LShift", Up(LShift)?.Tap.ToString()); // auto-repeat
+    }
+
+    [Fact]
+    public void Typing_between_taps_breaks_the_pair()
+    {
+        Tap(LShift); Down('A'); Up('A');
+        Assert.Equal("LShift", Tap(LShift));
+    }
+
+    [Fact]
+    public void Two_keys_together_count_once_the_last_is_released()
+    {
+        Down(LCtrl); Down(LShift);
+        Assert.Null(Up(LCtrl));
+        Assert.Equal("LCtrl+LShift", Up(LShift)?.Tap.ToString());
+    }
+
+    [Theory]
+    [InlineData("rctrl X2", "RCtrl x2")]
+    [InlineData("LShift+LCtrl", "LCtrl+LShift")]
+    [InlineData("Ctrl+Alt+1", null)]
+    [InlineData("3", null)]
+    [InlineData("", null)]
+    public void Parses(string text, string? expected) => Assert.Equal(expected, ModifierTap.Parse(text)?.ToString());
+}
+
+public class RuleOptionTests
+{
+    private static ConfigStore Store(out string dir) => new(dir = Directory.CreateTempSubdirectory().FullName);
+
+    [Theory]
+    [InlineData("example.com/a?tab=1", InputState.Chinese)]           // expression first
+    [InlineData("example.com/a", InputState.English)]                 // this host only
+    [InlineData("www.example.com/a", InputState.EnglishKeyboard)]     // subdomains
+    [InlineData("off.net", null)]
+    public void Site_rule_kinds(string site, InputState? expected) => Assert.Equal(expected, SiteMatcher.Match(
+    [
+        new("example.com", InputState.EnglishKeyboard),
+        new("example.com", InputState.English, SiteRuleKind.ExactHost),
+        new(@"[?&]tab=1\b", InputState.Chinese, SiteRuleKind.Regex),
+        new("(", InputState.Chinese, SiteRuleKind.Regex), // broken by hand: ignored
+        new("off.net", InputState.Chinese, Enabled: false),
+    ], site)?.State);
+
+    [Fact]
+    public void Other_keyboards_are_states()
+    {
+        var japanese = InputStates.ForLanguage(0x0411);
+        Assert.Equal(japanese, new ImeSnapshot(0x04110411, true, 1).State);
+        Assert.Equal(InputState.EnglishKeyboard, new ImeSnapshot(0x04090809, true, 1).State);
+        Assert.Equal(InputState.Unknown, new ImeSnapshot(0, null, null).State);
+        var store = Store(out string dir);
+        store.SetAppRule("a.exe", "A", japanese);
+        Assert.Contains("Language:0411", File.ReadAllText(Path.Combine(dir, "config.json")));
+        Assert.Equal(japanese, new ConfigStore(dir).Current.Apps[0].State);
+    }
+
+    [Fact]
+    public void Exports_and_imports_everything_and_refuses_other_files()
+    {
+        var store = Store(out string dir);
+        store.SetSiteRule("^x", InputState.English, SiteRuleKind.Regex);
+        store.SetSiteEnabled("^x", false);
+        store.SetTerminalRule("claude", InputState.Chinese);
+        store.SetAppIndicator("a.exe", "A", true);
+        store.SetShortcut(ShortcutAction.Cycle, "RCtrl");
+        string file = Path.Combine(dir, "export.json");
+        store.Export(file);
+
+        var other = Store(out string otherDir);
+        other.SetAppRule("mine.exe", "", InputState.Chinese);
+        string wrong = Path.Combine(dir, "wrong.json");
+        foreach (string text in new[] { "{}", "[1]", "nonsense", """{"Apps":[{"State":"Nope"}],"Sites":[]}""" })
+        {
+            File.WriteAllText(wrong, text);
+            Assert.False(other.Import(wrong));
+        }
+        Assert.Equal("mine.exe", other.Current.Apps[0].Process);
+
+        Assert.True(other.Import(file));
+        Assert.Equal(new SiteRule("^x", InputState.English, SiteRuleKind.Regex, false), Assert.Single(other.Current.Sites));
+        Assert.True(Assert.Single(other.Current.Apps).HideIndicator);
+        Assert.Equal("RCtrl", Assert.Single(other.Current.Shortcuts).Keys);
+        Assert.Contains("mine.exe", File.ReadAllText(Path.Combine(otherDir, "config.json.before-import")));
+        Assert.Equal("claude", new ConfigStore(otherDir).Current.Terminal[0].Program);
+    }
+
+    [Fact]
+    public void Removing_the_last_option_removes_the_rule_and_taps_replace_each_other()
+    {
+        var store = Store(out _);
+        store.SetAppIndicator("a.exe", "A", true);
+        store.SetAppIndicator("a.exe", "A", false);
+        Assert.Empty(store.Current.Apps);
+        store.SetShortcut(ShortcutAction.Chinese, "LShift");
+        store.SetShortcut(ShortcutAction.English, "LShift x2");
+        Assert.Equal(ShortcutAction.English, Assert.Single(store.Current.Shortcuts).Action);
+    }
+
+    [Fact]
+    public void Settings_from_the_previous_version_still_load()
+    {
+        string dir = Directory.CreateTempSubdirectory().FullName;
+        File.WriteAllText(Path.Combine(dir, "config.json"), """{"Enabled":true,"Apps":[{"Process":"a.exe","Name":"A","State":"Chinese","EnglishPunctuation":true}],"Sites":[{"Pattern":"github.com","State":"English"}],"Terminal":[{"Program":"pwsh","State":"English"}],"Indicator":"BottomCenter"}""");
+        var config = new ConfigStore(dir).Current;
+        Assert.True(config.Sites[0].Enabled && config.Terminal[0].Enabled && config.Apps[0].EnglishPunctuation && config.ShowCapsLock);
+        Assert.Equal((IndicatorPosition.BottomCenter, IndicatorSize.Medium), (config.Indicator, config.IndicatorSize));
+        Assert.Equal([InputState.Chinese, InputState.English], config.Cycle);
+    }
+}
+
+public class InstalledStateTests
+{
+    [Fact]
+    public void Only_installed_keyboards_are_offered()
+    {
+        Assert.Equal([InputState.Chinese, InputState.English, InputState.EnglishKeyboard], InputStates.For([0x1009, 0x0804, 0x0409]));
+        Assert.Equal([InputState.EnglishKeyboard, InputStates.ForLanguage(0x0411)], InputStates.For([0x0411, 0x0409]));
+        Assert.Empty(InputStates.For([]));
+    }
+
+    [Fact]
+    public void Any_keyboard_can_be_the_default()
+    {
+        var japanese = InputStates.ForLanguage(0x0411);
+        string dir = Directory.CreateTempSubdirectory().FullName;
+        new ConfigStore(dir).Update(c => c.WithDefaultState(japanese));
+        var config = new ConfigStore(dir).Current;
+        Assert.Equal(japanese, config.DefaultState);
+        Assert.Equal(japanese, new SwitchPolicy().Enter(new InputContext(1, "a.exe", null, null, false), config, 0));
+        Assert.Equal(InputState.English, config.WithDefaultState(InputState.English).DefaultState);
+        Assert.Null(new AppConfig().DefaultState);
+    }
+}
+
+public class InputMethodStateTests
+{
+    private static readonly MethodId A = new(0x0804, Guid.NewGuid(), Guid.NewGuid()), B = new(0x0804, Guid.NewGuid(), Guid.NewGuid()), J = new(0x0411, Guid.NewGuid(), Guid.NewGuid());
+    private static readonly InputState AChinese = InputStates.ForMethod(A, InputState.Chinese), BChinese = InputStates.ForMethod(B, InputState.Chinese), BEnglish = InputStates.ForMethod(B, InputState.English);
+
+    [Fact]
+    public void Each_method_of_a_language_is_offered_when_there_are_several()
+    {
+        IReadOnlyList<InputMethod> Choices(int language) => language == 0x0804 ? [new(A, "A"), new(B, "B")] : [];
+        Assert.Equal([AChinese, InputStates.ForMethod(A, InputState.English), BChinese, BEnglish, InputState.EnglishKeyboard], InputStates.For([0x0409, 0x0804], Choices));
+        Assert.Equal([InputState.EnglishKeyboard, InputStates.ForMethod(J, InputState.Unknown)], InputStates.For([0x0411, 0x0409], l => l == 0x0411 ? [new(J, "J")] : []));
+    }
+
+    [Fact]
+    public void A_general_wish_is_met_by_any_method()
+    {
+        Assert.True(BChinese.Meets(InputState.Chinese));
+        Assert.True(BChinese.Meets(BChinese));
+        Assert.False(BChinese.Meets(AChinese));
+        Assert.False(BChinese.Meets(InputState.English));
+        Assert.False(InputState.Chinese.Meets(BChinese));
+        Assert.Equal(InputStates.ForLanguage(0x0411), InputStates.ForMethod(J, InputState.Unknown).General());
+    }
+
+    [Fact]
+    public void Reading_names_the_method_only_when_it_belongs_to_the_layout()
+    {
+        Assert.Equal(BChinese, new ImeSnapshot(0x08040804, true, 1, ImeKind.Other, B).State);
+        Assert.Equal(BEnglish, new ImeSnapshot(0x08040804, true, 0, ImeKind.MicrosoftPinyin, B).State);
+        Assert.Equal(InputState.EnglishKeyboard, new ImeSnapshot(0x04090409, true, 1, ImeKind.Other, B).State);
+        Assert.Equal(InputState.Unknown, new ImeSnapshot(0x08040804, null, null, ImeKind.Other, B).State);
+        Assert.Equal(InputState.Chinese, new ImeSnapshot(0x08040804, true, 1).State);
+    }
+
+    [Fact]
+    public void Settings_store_the_method_itself_not_its_number()
+    {
+        string dir = Directory.CreateTempSubdirectory().FullName;
+        var store = new ConfigStore(dir);
+        store.SetAppRule("a.exe", "A", BEnglish);
+        store.SetSiteRule("x.jp", InputStates.ForMethod(J, InputState.Unknown));
+        store.SetShortcut((ShortcutAction)(int)BChinese, "RCtrl");
+        store.SetShortcut(ShortcutAction.Cycle, "RAlt");
+        string text = File.ReadAllText(Path.Combine(dir, "config.json"));
+        Assert.Contains($"Method:0804{B.Clsid:B}{B.Profile:B}:English", text);
+        Assert.Contains($"Method:0411{J.Clsid:B}{J.Profile:B}\"", text);
+        var config = new ConfigStore(dir).Current;
+        Assert.Equal(BEnglish, config.Apps[0].State);
+        Assert.Equal([(ShortcutAction)(int)BChinese, ShortcutAction.Cycle], config.Shortcuts.Select(s => s.Action));
+        foreach (string bad in new[] { "Method:", "Method:0804{x}", $"Method:0804{B.Clsid:B}{B.Profile:B}:Other", "Language:zz", "7", "" }) Assert.Null(InputStates.Parse(bad));
+    }
+
+    [Fact]
+    public void Policy_accepts_any_method_for_a_general_rule()
+    {
+        var policy = new SwitchPolicy();
+        var place = new InputContext(1, "a.exe", null, null, false);
+        policy.Enter(place, new AppConfig { Apps = [new AppRule("a.exe", "", InputState.Chinese)] }, 0);
+        Assert.Null(policy.Observe(BChinese, 10));
+        policy.Enter(place, new AppConfig { Apps = [new AppRule("a.exe", "", AChinese)] }, 0);
+        Assert.Equal(AChinese, policy.Observe(BChinese, 10));
     }
 }

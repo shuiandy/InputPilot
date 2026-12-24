@@ -52,7 +52,7 @@ public partial class App : Application
         Config = new ConfigStore(ConfigStore.DefaultDirectory);
         new Thread(() => { while (_showRequest.WaitOne()) _ui.TryEnqueue(ShowWindow); }) { IsBackground = true }.Start();
 
-        _indicator = new Indicator();
+        _indicator = new Indicator(Config);
         _tray = new TrayIcon
         {
             Open = () => _ui.TryEnqueue(ShowWindow),
@@ -65,6 +65,7 @@ public partial class App : Application
         _engine = new SwitchEngine(Config);
         _engine.Failed += e => Log.Write("Engine", e);
         _engine.StatusChanged += OnStatus;
+        _engine.CapsLockChanged += OnCapsLock;
         _engine.Start();
         Hotkeys = new HotkeyListener(Config, e => Log.Write("Hotkeys", e));
         Hotkeys.Pressed += OnShortcut;
@@ -72,26 +73,27 @@ public partial class App : Application
         if (!Environment.GetCommandLineArgs().Contains("--minimized")) ShowWindow();
     }
 
-    private void OnShortcut(ShortcutAction action)
+    private void OnShortcut(ShortcutAction action, long since)
     {
-        if (action == ShortcutAction.ToggleEnabled)
-        {
-            Config.Update(c => c with { Enabled = !c.Enabled });
-            if (Config.Current.Indicator != IndicatorPosition.Off) _indicator?.ShowText(Config.Current.Enabled ? "自动切换已开启" : "自动切换已暂停");
-            return;
-        }
-        _engine?.Request(action switch
-        {
-            ShortcutAction.Chinese => InputState.Chinese,
-            ShortcutAction.English => InputState.English,
-            _ => InputState.EnglishKeyboard,
-        });
+        if (_engine?.Run(action, since) != false) return;
+        Config.Update(c => c with { Enabled = !c.Enabled });
+        _indicator?.ShowText(Config.Current.Enabled ? "自动切换已开启" : "自动切换已暂停");
     }
+
+    private void OnCapsLock(bool on)
+    {
+        if (Config.Current.ShowCapsLock && !HiddenIn(Status)) _indicator?.ShowText(on ? "大写锁定已开启" : "大写锁定已关闭");
+    }
+
+    private bool HiddenIn(EngineStatus? status) => status is not null && Config.Current.App(status.Context.Process)?.HideIndicator == true;
+
+    /// <summary>Shows what the badge looks like while the user changes its settings.</summary>
+    public void PreviewIndicator(InputState state) => _indicator?.ShowText(Labels.Short(state), state);
 
     private void OnStatus(EngineStatus status)
     {
-        if (status.Announce && status.State != InputState.Unknown && Config.Current.Indicator != IndicatorPosition.Off)
-            _indicator?.Show(status, Config.Current.Indicator);
+        if (status.State == InputState.Unknown || HiddenIn(status)) _indicator?.Show(null);
+        else if (status.Announce) _indicator?.Show(status);
         _ui.TryEnqueue(() => { Status = status; StatusChanged?.Invoke(); });
     }
 

@@ -2,8 +2,7 @@
 <Page x:Class="InputPilot.UI.SettingsPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:controls="using:CommunityToolkit.WinUI.Controls"
-    xmlns:local="using:InputPilot.UI">
+    xmlns:controls="using:CommunityToolkit.WinUI.Controls">
     <ScrollViewer>
         <StackPanel Padding="28,12,28,28" MaxWidth="900" Spacing="4">
             <TextBlock Text="设置" Style="{StaticResource TitleTextBlockStyle}" Margin="0,0,0,12"/>
@@ -13,14 +12,46 @@
             <controls:SettingsCard Header="记住手动切换" Description="回到有规则的程序或网站时，恢复你上次在那里手动选的状态，而不是规则">
                 <ToggleSwitch x:Name="RestoreSwitch" Toggled="Restore_Toggled" AutomationProperties.Name="记住手动切换"/>
             </controls:SettingsCard>
-            <controls:SettingsCard Header="状态提示" Description="切换程序或输入状态时短暂显示中、英、EN">
-                <ComboBox x:Name="IndicatorChoice" MinWidth="140" SelectionChanged="Indicator_Changed" AutomationProperties.Name="状态提示位置"/>
-            </controls:SettingsCard>
             <controls:SettingsCard Header="开机时启动" Description="登录后在后台运行，只显示托盘图标">
                 <ToggleSwitch x:Name="StartupSwitch" Toggled="Startup_Toggled" AutomationProperties.Name="开机时启动"/>
             </controls:SettingsCard>
+
+            <controls:SettingsCard x:Name="DetectedCard" Header="检测到的输入法" Description=" "/>
+
+            <TextBlock Text="状态提示" Style="{StaticResource SectionTextStyle}"/>
+            <controls:SettingsCard Header="位置" Description="切换程序或输入状态时短暂显示。找不到光标时改在窗口底部">
+                <ComboBox x:Name="IndicatorChoice" MinWidth="140" SelectionChanged="Indicator_Changed" AutomationProperties.Name="状态提示位置"/>
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Name="SizeCard" Header="大小">
+                <ComboBox x:Name="SizeChoice" MinWidth="140" SelectionChanged="Size_Changed" AutomationProperties.Name="状态提示大小"/>
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Name="ColorCard" Header="颜色">
+                <StackPanel x:Name="Colors" Orientation="Horizontal" Spacing="8"/>
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Name="AlwaysCard" Header="一直显示" Description="不自动消失，全屏时隐藏">
+                <ToggleSwitch x:Name="AlwaysSwitch" Toggled="Always_Toggled" AutomationProperties.Name="一直显示状态提示"/>
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Name="CapsCard" Header="大写锁定提示" Description="按 Caps Lock 时显示已开启或已关闭">
+                <ToggleSwitch x:Name="CapsSwitch" Toggled="Caps_Toggled" AutomationProperties.Name="大写锁定提示"/>
+            </controls:SettingsCard>
+
             <TextBlock Text="快捷键" Style="{StaticResource SectionTextStyle}"/>
+            <TextBlock Text="点击后按组合键，或者单按、双击一个修饰键，如右 Ctrl。" Margin="1,0,0,4" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
             <StackPanel x:Name="Shortcuts" Spacing="4"/>
+            <controls:SettingsCard Header="轮换的状态" Description="“轮换”快捷键依次切到这些状态">
+                <DropDownButton x:Name="CycleButton" MinWidth="140">
+                    <DropDownButton.Flyout><MenuFlyout x:Name="CycleMenu" Opening="CycleMenu_Opening" Placement="BottomEdgeAlignedRight"/></DropDownButton.Flyout>
+                </DropDownButton>
+            </controls:SettingsCard>
+
+            <TextBlock Text="备份" Style="{StaticResource SectionTextStyle}"/>
+            <controls:SettingsCard Header="导出和导入" Description="包括所有规则、快捷键和提示设置。导入会替换现在的设置">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button Content="导出…" Click="Export_Click"/>
+                    <Button Content="导入…" Click="Import_Click"/>
+                </StackPanel>
+            </controls:SettingsCard>
+            <InfoBar x:Name="BackupResult" IsOpen="False"/>
             <TextBlock x:Name="Version" Margin="1,16,0,0" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
         </StackPanel>
     </ScrollViewer>

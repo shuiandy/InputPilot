@@ -10,14 +10,14 @@ namespace InputPilot.UI;
 /// <summary>One row in a rule list. Choosing another state saves immediately.</summary>
 public class RuleItem(string key, string title, string detail, InputState state, Action<InputState?> save, bool forProgram = false)
 {
-    private readonly InputState[] _states = forProgram ? Labels.AppStates : Labels.States;
-    private int _index = Array.IndexOf(forProgram ? Labels.AppStates : Labels.States, state);
+    private readonly IReadOnlyList<InputState> _states = Labels.StatesWith(state, forProgram);
+    private int _index = Labels.StatesWith(state, forProgram).ToList().IndexOf(state);
 
     public string Key => key;
     public string Title => title;
     public string Detail => detail;
     public IconElement? Icon { get; init; }
-    public IReadOnlyList<string> States => forProgram ? Labels.AppStateNames : Labels.StateNames;
+    public IReadOnlyList<string> States => Labels.Names(_states);
 
     public int StateIndex
     {
@@ -33,6 +33,15 @@ public class RuleItem(string key, string title, string detail, InputState state,
     public void Remove() => save(null);
 }
 
+/// <summary>A rule that can be switched off without deleting it.</summary>
+public sealed class SwitchableRuleItem(string key, string detail, InputState state, bool enabled, Action<InputState?> save, Action<bool> enable)
+    : RuleItem(key, key, detail, state, save)
+{
+    private bool _enabled = enabled;
+    public bool Enabled { get => _enabled; set { if (value != _enabled) enable(_enabled = value); } }
+    public string SwitchName => "启用 " + Key;
+}
+
 public sealed class AppRuleItem(AppRule rule, ConfigStore config)
     : RuleItem(rule.Process, rule.Name, rule.Process, rule.State, s => config.SetAppRule(rule.Process, rule.Name, s), forProgram: true)
 {
@@ -40,6 +49,12 @@ public sealed class AppRuleItem(AppRule rule, ConfigStore config)
     {
         get => rule.EnglishPunctuation;
         set => config.SetAppPunctuation(rule.Process, rule.Name, value == true);
+    }
+
+    public bool? HideIndicator
+    {
+        get => rule.HideIndicator;
+        set => config.SetAppIndicator(rule.Process, rule.Name, value == true);
     }
 }
 

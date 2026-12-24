@@ -9,82 +9,158 @@ using InputPilot.Core.Interop;
 
 namespace InputPilot.Services;
 
-/// <summary>A small badge near the caret showing the current state. It never takes focus or mouse input.</summary>
+/// <summary>A small badge showing the current state, for a moment or all the time. It never takes focus or mouse input.</summary>
 public sealed class Indicator : Win32Window
 {
-    private const uint ShowMessage = WM_APP + 1, VisibleMs = 900;
-    private volatile Request? _request;
-    private long _textUntil;
-    private sealed record Request(string Text, Color Color, Rectangle Anchor, bool AtCaret, int Dpi);
+    private const uint ShowMessage = WM_APP + 1, VisibleMs = 900, FollowMs = 150;
+
+    private readonly ConfigStore _config;
+    private readonly Lock _gate = new();
+    private Badge? _state, _text;     // a text is shown in front of the state until its time is over
+    private long _stateUntil, _textUntil;
+    private (string Text, Color Color, float Scale)? _drawn;
+    private Size _size;
+    private Point? _at;
+
+    private sealed record Badge(string Text, Color Color, nint Window, nint Target);
 
     // WS_POPUP; layered, click-through, tool window, topmost, no-activate
-    public Indicator() : base("InputPilot.Indicator", 0x80000000, 0x80000 | 0x20 | 0x80 | 0x8 | 0x08000000) => StartThread();
-
-    public void Show(EngineStatus status, IndicatorPosition position)
+    public Indicator(ConfigStore config) : base("InputPilot.Indicator", 0x80000000, 0x80000 | 0x20 | 0x80 | 0x8 | 0x08000000)
     {
-        if (Environment.TickCount64 < Volatile.Read(ref _textUntil)) return;
-        Rectangle? caret = position == IndicatorPosition.Caret ? CaretLocator.Find(status.Target) : null;
-        Native.RECT bounds = default;
-        if (caret is null && !GetWindowRect(status.Context.Window, out bounds)) return;
-        var anchor = caret ?? Rectangle.FromLTRB(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom);
-        var (text, color) = status.State switch
-        {
-            InputState.Chinese => ("中", Color.FromArgb(0xD8, 0x3B, 0x3B)),
-            InputState.English => ("英", Color.FromArgb(0x2B, 0x6C, 0xD4)),
-            _ => ("EN", Color.FromArgb(0x4A, 0x4F, 0x57)),
-        };
-        _request = new Request(text, color, anchor, caret is not null, (int)Math.Max(96, GetDpiForWindow(status.Context.Window)));
-        PostMessageW(Handle, ShowMessage, 0, 0);
+        _config = config;
+        StartThread();
     }
 
-    /// <summary>A short sentence at the bottom of the window in front. State badges wait until it is gone.</summary>
-    public void ShowText(string text)
+    /// <summary>Null hides it, e.g. in a program where the user does not want to see it.</summary>
+    public void Show(EngineStatus? status) => Set(() =>
+    {
+        _state = status is null ? null : new Badge(Labels.Short(status.State), Labels.ColorOf(status.State, _config.Current), status.Context.Window, status.Target);
+        _stateUntil = Environment.TickCount64 + VisibleMs;
+    });
+
+    /// <summary>A short message in the window in front.</summary>
+    public void ShowText(string text, InputState? colorOf = null)
     {
         nint window = Native.GetForegroundWindow();
-        if (!GetWindowRect(window, out var bounds)) return;
-        Volatile.Write(ref _textUntil, Environment.TickCount64 + VisibleMs);
-        _request = new Request(text, Color.FromArgb(0x4A, 0x4F, 0x57), Rectangle.FromLTRB(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom),
-            false, (int)Math.Max(96, GetDpiForWindow(window)));
+        var color = colorOf is { } state ? Labels.ColorOf(state, _config.Current) : Color.FromArgb(0x4A, 0x4F, 0x57);
+        Set(() => (_text, _textUntil) = (new Badge(text, color, window, ImeController.FocusTarget(window)), Environment.TickCount64 + VisibleMs));
+    }
+
+    private void Set(Action change)
+    {
+        lock (_gate) change();
         PostMessageW(Handle, ShowMessage, 0, 0);
     }
 
     protected override nint? OnMessage(uint msg, nint wParam, nint lParam)
     {
-        if (msg == WM_TIMER) { KillTimer(Handle, 1); ShowWindow(Handle, 0); return 0; }
-        if (msg != ShowMessage) return null;
-        if (_request is { } request) { Draw(request); SetTimer(Handle, 1, VisibleMs, 0); }
+        if (msg != WM_TIMER && msg != ShowMessage) return null;
+        var config = _config.Current;
+        long now = Environment.TickCount64;
+        Badge? badge;
+        bool waiting;
+        lock (_gate)
+        {
+            if (now >= _textUntil) _text = null;
+            if (!config.IndicatorAlways && now >= _stateUntil) _state = null;
+            badge = _text ?? _state;
+            waiting = badge is not null;
+        }
+        bool lasting = config.IndicatorAlways && badge is not null && ReferenceEquals(badge, _state);
+        if (badge is null || config.Indicator == IndicatorPosition.Off || (lasting && !Belongs(badge.Window))) Hide();
+        else Draw(badge, config);
+        if (waiting) SetTimer(Handle, 1, Native.IdleMilliseconds() < 5000 ? FollowMs : 1000, 0);
+        else KillTimer(Handle, 1);
         return 0;
     }
 
-    private void Draw(Request request)
+    /// <summary>A lasting badge stays away from other windows, full-screen video and games.</summary>
+    private static bool Belongs(nint window) =>
+        Native.GetForegroundWindow() == window && GetWindowRect(window, out var r) && Rect(r) != Monitor(window).Screen;
+
+    private void Hide()
     {
-        float scale = request.Dpi / 96f;
-        int size = (int)(26 * scale), gap = (int)(6 * scale);
-        using var font = new Font("Microsoft YaHei UI", (request.Text.Length == 2 ? 10.5f : 14f) * scale, FontStyle.Bold, GraphicsUnit.Pixel);
-        int width = request.Text.Length <= 2 ? size : Measure(request.Text, font) + (int)(20 * scale);
-        using var bitmap = new Bitmap(width, size, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+        if (_at is null) return;
+        ShowWindow(Handle, 0);
+        _at = null;
+    }
+
+    private void Draw(Badge badge, AppConfig config)
+    {
+        if (Locate(badge, config.Indicator) is not { } place) { Hide(); return; }
+        float dpi = Math.Max(96, GetDpiForWindow(badge.Window)) / 96f;
+        float scale = dpi * config.IndicatorSize switch { IndicatorSize.Small => 0.77f, IndicatorSize.Large => 1.4f, _ => 1f };
+        bool redraw = _drawn != (badge.Text, badge.Color, scale);
+        if (redraw) _size = Measure(badge.Text, scale);
+        var at = Place(place.Anchor, place.Position, _size, dpi, Monitor(badge.Window).Work);
+        if (redraw || _at is null) { Paint(badge, scale, at); _drawn = (badge.Text, badge.Color, scale); }
+        else if (at != _at) SetWindowPos(Handle, -1, at.X, at.Y, 0, 0, 0x1 | 0x10); // no size, no activate
+        _at = at;
+    }
+
+    private static (Rectangle Anchor, IndicatorPosition Position)? Locate(Badge badge, IndicatorPosition wanted)
+    {
+        if (wanted == IndicatorPosition.Mouse && GetCursorPos(out var mouse)) return (new Rectangle(mouse.X, mouse.Y, 1, 1), wanted);
+        if (wanted == IndicatorPosition.Caret && CaretLocator.Find(badge.Target) is { } caret) return (caret, wanted);
+        if (wanted is IndicatorPosition.ScreenTopRight or IndicatorPosition.ScreenBottomRight) return (Monitor(badge.Window).Work, wanted);
+        if (!GetWindowRect(badge.Window, out var r)) return null;
+        return (Rect(r), wanted is IndicatorPosition.Caret or IndicatorPosition.Mouse ? IndicatorPosition.BottomCenter : wanted);
+    }
+
+    private static Point Place(Rectangle a, IndicatorPosition position, Size size, float dpi, Rectangle work)
+    {
+        int gap = (int)(6 * dpi), edge = (int)(16 * dpi), middle = a.Left + (a.Width - size.Width) / 2;
+        var at = position switch
+        {
+            IndicatorPosition.Caret => new Point(a.Left + gap, a.Bottom + gap),
+            IndicatorPosition.Mouse => new Point(a.Left + edge, a.Top + edge),
+            IndicatorPosition.WindowTop => new Point(middle, a.Top + (int)(56 * dpi)),
+            IndicatorPosition.WindowCenter => new Point(middle, a.Top + (a.Height - size.Height) / 2),
+            IndicatorPosition.ScreenTopRight => new Point(a.Right - size.Width - edge, a.Top + edge),
+            IndicatorPosition.ScreenBottomRight => new Point(a.Right - size.Width - edge, a.Bottom - size.Height - edge),
+            _ => new Point(middle, a.Bottom - size.Height - (int)(64 * dpi)),
+        };
+        return new Point(Math.Clamp(at.X, work.Left, Math.Max(work.Left, work.Right - size.Width)),
+            Math.Clamp(at.Y, work.Top, Math.Max(work.Top, work.Bottom - size.Height)));
+    }
+
+    private static Font FontFor(string text, float scale) =>
+        new("Microsoft YaHei UI", (text.Length == 2 && text.All(char.IsAscii) ? 10.5f : 14f) * scale, FontStyle.Bold, GraphicsUnit.Pixel);
+
+    private static Size Measure(string text, float scale)
+    {
+        int height = (int)(26 * scale);
+        if (text.Length <= 2 && (text.Length == 1 || text.All(char.IsAscii))) return new Size(height, height);
+        using var font = FontFor(text, scale);
+        using var g = Graphics.FromHwnd(0);
+        return new Size((int)Math.Ceiling(g.MeasureString(text, font, PointF.Empty, StringFormat.GenericTypographic).Width) + (int)(20 * scale), height);
+    }
+
+    private void Paint(Badge badge, float scale, Point position)
+    {
+        int width = _size.Width, height = _size.Height;
+        using var font = FontFor(badge.Text, scale);
+        using var bitmap = new Bitmap(width, height, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
         using (var g = Graphics.FromImage(bitmap))
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-            float corner = 12 * scale, edge = size - 1, right = width - 1;
+            float corner = 12 * scale, bottom = height - 1, right = width - 1;
             using var path = new GraphicsPath();
             path.AddArc(0, 0, corner, corner, 180, 90);
             path.AddArc(right - corner, 0, corner, corner, 270, 90);
-            path.AddArc(right - corner, edge - corner, corner, corner, 0, 90);
-            path.AddArc(0, edge - corner, corner, corner, 90, 90);
+            path.AddArc(right - corner, bottom - corner, corner, corner, 0, 90);
+            path.AddArc(0, bottom - corner, corner, corner, 90, 90);
             path.CloseFigure();
-            using var fill = new SolidBrush(request.Color);
+            using var fill = new SolidBrush(badge.Color);
             g.FillPath(fill, path);
             using var center = new StringFormat(StringFormat.GenericTypographic) { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-            g.DrawString(request.Text, font, Brushes.White, new RectangleF(0, 0, width, size + scale), center);
+            bool light = badge.Color.R * 0.299 + badge.Color.G * 0.587 + badge.Color.B * 0.114 > 170;
+            g.DrawString(badge.Text, font, light ? Brushes.Black : Brushes.White, new RectangleF(0, 0, width, height + scale), center);
         }
 
-        var a = request.Anchor;
-        var at = request.AtCaret
-            ? new Native.POINT { X = a.Left + gap, Y = a.Bottom + gap }
-            : new Native.POINT { X = a.Left + (a.Width - width) / 2, Y = a.Bottom - size - (int)(64 * scale) };
-        var extent = new Native.POINT { X = width, Y = size };
+        var at = new Native.POINT { X = position.X, Y = position.Y };
+        var extent = new Native.POINT { X = width, Y = height };
         var origin = default(Native.POINT);
         uint blend = 0x01FF0000; // AC_SRC_OVER, full opacity, per-pixel alpha
         nint screen = GetDC(0), memory = CreateCompatibleDC(screen), handle = bitmap.GetHbitmap(Color.FromArgb(0));
@@ -103,12 +179,19 @@ public sealed class Indicator : Win32Window
         }
     }
 
-    private static int Measure(string text, Font font)
+    private static Rectangle Rect(Native.RECT r) => Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom);
+
+    private static (Rectangle Screen, Rectangle Work) Monitor(nint window)
     {
-        using var g = Graphics.FromHwnd(0);
-        return (int)Math.Ceiling(g.MeasureString(text, font, PointF.Empty, StringFormat.GenericTypographic).Width);
+        var info = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+        GetMonitorInfoW(MonitorFromWindow(window, 2), ref info);
+        return (Rect(info.rcMonitor), Rect(info.rcWork));
     }
 
+    [StructLayout(LayoutKind.Sequential)] private struct MONITORINFO { public int cbSize; public Native.RECT rcMonitor, rcWork; public uint dwFlags; }
+    [DllImport("user32.dll")] private static extern nint MonitorFromWindow(nint hwnd, uint flags);
+    [DllImport("user32.dll")] private static extern bool GetMonitorInfoW(nint monitor, ref MONITORINFO info);
+    [DllImport("user32.dll")] private static extern bool GetCursorPos(out Native.POINT point);
     [DllImport("user32.dll")] private static extern bool GetWindowRect(nint hwnd, out Native.RECT rect);
     [DllImport("user32.dll")] private static extern uint GetDpiForWindow(nint hwnd);
     [DllImport("user32.dll")] private static extern bool ShowWindow(nint hwnd, int command);
