@@ -298,7 +298,7 @@ static class FeatureProbe
 
     private static bool Han(char c) => c is >= '一' and <= '鿿';
     private static void Send(char c, nint w) => Probe.Key(Vk(c), w);
-    private static int Vk(char c) => c switch
+    internal static int Vk(char c) => c switch
     {
         ',' => 0xBC, '.' => 0xBE, '/' => 0xBF, ';' => 0xBA, '\'' => 0xDE, '[' => 0xDB, ']' => 0xDD, '\\' => 0xDC, '-' => 0xBD, _ => c,
     };

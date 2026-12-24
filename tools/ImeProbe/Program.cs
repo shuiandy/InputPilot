@@ -8,8 +8,9 @@ using InputPilot.Core.Interop;
 if (InputPilot.Core.Terminal.ConsoleScreens.RunIfRequested(args)) return 0;
 if (args is ["window"]) { EngineProbe.HostWindow(); return 0; }
 bool features = args is ["features", _], terminalMode = args is ["terminal", _];
+bool claudeMode = args is ["claude", _, ..]; // claude <a folder Claude Code already trusts> [ask]
 bool engineMode = args.Length > 0 && args[0] == "engine";
-int cycles = !features && !terminalMode && args.Length > (engineMode ? 1 : 0) ? int.Parse(args[^1]) : 3;
+int cycles = !features && !terminalMode && !claudeMode && args.Length > (engineMode ? 1 : 0) ? int.Parse(args[^1]) : 3;
 string dir = Directory.CreateTempSubdirectory("inputpilot-probe").FullName;
 Console.OutputEncoding = System.Text.Encoding.UTF8;
 Console.WriteLine($"Chinese IME: {ChineseIme.Current}, zh layout 0x{ImeController.FindLayout(true):X}, en layout 0x{ImeController.FindLayout(false):X}");
@@ -27,6 +28,7 @@ bool allOk = true;
 try
 {
     if (terminalMode) allOk = TerminalProbe.Run(dir, args[1]);
+    else if (claudeMode) allOk = ClaudeProbe.Run(dir, args[1], args.Contains("ask"));
     else if (features) allOk = FeatureProbe.Run(dir, args[1]);
     else if (engineMode) allOk = EngineProbe.Run(dir, cycles, args.Length > 2 ? args[1] : @"C:\Program Files\Google\Chrome\Application\chrome.exe");
     else
