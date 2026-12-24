@@ -28,6 +28,7 @@ function Open($i){ $nav=@(All $root | Where-Object {$_.Current.ClassName -match 
 $p=Start-Process $Exe -PassThru
 try {
  $h=0; for($i=0;$i -lt 40 -and $h -eq 0;$i++){Start-Sleep -Milliseconds 250;$h=[L]::Find('WinUIDesktopWin32WindowClass',$p.Id)}
+ if($h -eq 0){ 'FAIL no window; another test instance may be running'; exit 1 }
  Start-Sleep 2; $root=$A::FromHandle($h)
  $order=@($texts.Keys | Sort-Object -CaseSensitive); $pages='apps','sites','terminal','appearance','settings'
  foreach($code in @('zh-Hans')+@($order | Where-Object {$_ -ne 'zh-Hans'})+'zh-Hans'){
@@ -55,6 +56,15 @@ try {
    }
   }
  }
+ # Started in English, the texts that come with WinUI have to be English as well.
+ Stop-Process -Id $p.Id; $p.WaitForExit()
+ (Get-Content "$data\config.json" -Raw) -replace '"Language": "[^"]*"','"Language": "en"' | Set-Content "$data\config.json"
+ $p=Start-Process $Exe -PassThru
+ $h=0; for($i=0;$i -lt 40 -and $h -eq 0;$i++){Start-Sleep -Milliseconds 250;$h=[L]::Find('WinUIDesktopWin32WindowClass',$p.Id)}
+ if($h -eq 0){ 'FAIL no window after the restart; another test instance may be running'; exit 1 }
+ Start-Sleep 2; $root=$A::FromHandle($h); Open 4; Shot $h 'restart-en-settings'
+ $bars=@(All $root | Where-Object {$_.Current.ClassName -eq 'ScrollBar'} | ForEach-Object {$_.Current.Name})
+ Check "WinUI texts follow after a restart ($($bars -join ', '))" (-not ($bars -match '[\u4e00-\u9fff]'))
  Check 'no logged errors' (-not (Test-Path "$data\error.log"))
  if(Test-Path "$data\error.log"){Get-Content "$data\error.log" -TotalCount 20}
 } finally { if(-not $p.HasExited){Stop-Process -Id $p.Id} }

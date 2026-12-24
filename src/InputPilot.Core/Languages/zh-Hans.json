@@ -3,6 +3,8 @@
 
   "list.separator": "、",
 
+  "common.on": "开",
+  "common.off": "关",
   "common.rules": "规则",
   "common.noRules": "还没有规则。",
   "common.add": "添加",

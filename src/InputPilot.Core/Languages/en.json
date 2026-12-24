@@ -3,6 +3,8 @@
 
   "list.separator": ", ",
 
+  "common.on": "On",
+  "common.off": "Off",
   "common.rules": "Rules",
   "common.noRules": "No rules yet.",
   "common.add": "Add",
@@ -36,7 +38,7 @@
   "sites.title": "Websites",
   "sites.intro": "Switches the input state when one of these websites is open, ahead of the rule for the browser itself. Works with Chrome, Edge, Firefox and other common browsers.",
   "sites.add": "Add website",
-  "sites.placeholder": "github.com, optionally with a path",
+  "sites.placeholder": "github.com, path optional",
   "sites.address": "Address",
   "sites.kind": "Match by",
   "sites.bar": "Address bar",
@@ -51,7 +53,7 @@
   "sites.exactPath": "Only this path on this domain",
   "sites.exactHostDetail": "Without subdomains",
   "sites.path": "Only this path, including subdomains",
-  "sites.regexPlaceholder": "Such as {0}",
+  "sites.regexPlaceholder": "{0}",
   "sites.badRegex": "This is not a valid regular expression.",
   "sites.badAddress": "This is not a valid address.",
 

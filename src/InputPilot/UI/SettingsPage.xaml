@@ -8,13 +8,13 @@
         <StackPanel Padding="28,12,28,28" MaxWidth="900" Spacing="4">
             <TextBlock Text="{local:Text Key=settings.title}" Style="{StaticResource TitleTextBlockStyle}" Margin="0,0,0,12"/>
             <controls:SettingsCard Header="{local:Text Key=settings.enabled}" Description="{local:Text Key=settings.enabledDetail}">
-                <ToggleSwitch x:Name="EnabledSwitch" Toggled="Enabled_Toggled" AutomationProperties.Name="{local:Text Key=settings.enabled}"/>
+                <ToggleSwitch x:Name="EnabledSwitch" OnContent="{local:Text Key=common.on}" OffContent="{local:Text Key=common.off}" Toggled="Enabled_Toggled" AutomationProperties.Name="{local:Text Key=settings.enabled}"/>
             </controls:SettingsCard>
             <controls:SettingsCard Header="{local:Text Key=settings.restore}" Description="{local:Text Key=settings.restoreDetail}">
-                <ToggleSwitch x:Name="RestoreSwitch" Toggled="Restore_Toggled" AutomationProperties.Name="{local:Text Key=settings.restore}"/>
+                <ToggleSwitch x:Name="RestoreSwitch" OnContent="{local:Text Key=common.on}" OffContent="{local:Text Key=common.off}" Toggled="Restore_Toggled" AutomationProperties.Name="{local:Text Key=settings.restore}"/>
             </controls:SettingsCard>
             <controls:SettingsCard Header="{local:Text Key=settings.startup}" Description="{local:Text Key=settings.startupDetail}">
-                <ToggleSwitch x:Name="StartupSwitch" Toggled="Startup_Toggled" AutomationProperties.Name="{local:Text Key=settings.startup}"/>
+                <ToggleSwitch x:Name="StartupSwitch" OnContent="{local:Text Key=common.on}" OffContent="{local:Text Key=common.off}" Toggled="Startup_Toggled" AutomationProperties.Name="{local:Text Key=settings.startup}"/>
             </controls:SettingsCard>
 
             <controls:SettingsCard Header="{local:Text Key=settings.language}" Description="{local:Text Key=settings.languageDetail}">

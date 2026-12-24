@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.InteropServices;
 using InputPilot.Core.Config;
 using InputPilot.Core.Engine;
 using InputPilot.Core.Ime;
@@ -92,7 +93,9 @@ public partial class App : Application
         var culture = CultureInfo.GetCultureInfo(Texts.Current);
         if (Equals(CultureInfo.DefaultThreadCurrentUICulture, culture)) return;
         CultureInfo.DefaultThreadCurrentUICulture = culture; // the names of keyboards
-        ApplicationLanguages.PrimaryLanguageOverride = Texts.Current; // the texts WinUI brings along
+        // The texts WinUI and Windows bring along, such as the menu of a text box. Some change only after a restart.
+        ApplicationLanguages.PrimaryLanguageOverride = Texts.Current;
+        SetProcessPreferredUILanguages(0x8, CultureInfo.CreateSpecificCulture(Texts.Current).Name + '\0', out _);
     }
 
     private void OnShortcut(ShortcutAction action, long since, InputTarget target)
@@ -137,4 +140,7 @@ public partial class App : Application
         _indicator?.Dispose();
         Exit();
     }
+
+    /// <param name="names">Each ends with a null, and the list with another one, which marshalling adds.</param>
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern bool SetProcessPreferredUILanguages(uint flags, string names, out uint count);
 }

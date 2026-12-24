@@ -33,10 +33,10 @@
                 <ComboBox x:Name="SizeChoice" MinWidth="140" SelectionChanged="Size_Changed" AutomationProperties.Name="{local:Text Key=appearance.sizeName}"/>
             </controls:SettingsCard>
             <controls:SettingsCard x:Name="AlwaysCard" Header="{local:Text Key=appearance.always}" Description="{local:Text Key=appearance.alwaysDetail}">
-                <ToggleSwitch x:Name="AlwaysSwitch" Toggled="Always_Toggled" AutomationProperties.Name="{local:Text Key=appearance.alwaysName}"/>
+                <ToggleSwitch x:Name="AlwaysSwitch" OnContent="{local:Text Key=common.on}" OffContent="{local:Text Key=common.off}" Toggled="Always_Toggled" AutomationProperties.Name="{local:Text Key=appearance.alwaysName}"/>
             </controls:SettingsCard>
             <controls:SettingsCard x:Name="CapsCard" Header="{local:Text Key=appearance.caps}" Description="{local:Text Key=appearance.capsDetail}">
-                <ToggleSwitch x:Name="CapsSwitch" Toggled="Caps_Toggled" AutomationProperties.Name="{local:Text Key=appearance.caps}"/>
+                <ToggleSwitch x:Name="CapsSwitch" OnContent="{local:Text Key=common.on}" OffContent="{local:Text Key=common.off}" Toggled="Caps_Toggled" AutomationProperties.Name="{local:Text Key=appearance.caps}"/>
             </controls:SettingsCard>
 
             <TextBlock Text="{local:Text Key=appearance.each}" Style="{StaticResource SectionTextStyle}"/>
