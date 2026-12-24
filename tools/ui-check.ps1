@@ -104,10 +104,12 @@ try {
   $bmp=New-Object Drawing.Bitmap $script:width,($b.B-$b.T); [Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.L,$b.T,0,0,$bmp.Size); $bmp.Save("$Out\badge-$name.png"); $script:middle=$bmp.GetPixel(4*[int]($bmp.Height/26),[int]($bmp.Height/2)).Name }
  Pick $combo[2] 1; Snap 'name'
  Check "badge shows the name, $width wide" ($width -gt 60 -and (Config).IndicatorContent -eq 'Name')
- Pick $combo[3] 4; Snap 'dark'
+ Pick $combo[4] 4; Snap 'dark'
  Check "dark scheme ($middle)" ($middle -eq 'ff2b2b2b' -and (Config).IndicatorScheme -eq 'Dark')
- $plain=$width; $icon=@(All $root | Where-Object {$_.Current.ClassName -eq 'ToggleSwitch'})[3]; $icon.GetCurrentPattern($toggle).Toggle(); Start-Sleep -Milliseconds 300; Snap 'icon'
+ $plain=$width; Pick $combo[3] 1; Snap 'icon'
  Check "icon is shown, $($width-$plain) wider" ($width -gt $plain -and (Config).IndicatorIcon -eq $true)
+ Pick $combo[3] 2; Snap 'icon-tinted'
+ Check 'icon in the color of the text is saved' ((Config).IndicatorIcon -eq $true -and (Config).IndicatorIconTinted -eq $true)
  $own=All $root | Where-Object {$_.Current.ClassName -eq 'TextBox'} | Select-Object -First 1
  $own.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue('Hello'); Start-Sleep -Milliseconds 700; Snap 'own'
  Check 'own text is saved' (@((Config).IndicatorTexts)[0].Text -eq 'Hello')
@@ -138,7 +140,7 @@ try {
  Shot $h 'settings-end'
  if($Probe){
   $combo=@(All $root | Where-Object {$_.Current.ClassName -eq 'ComboBox'}); Pick $combo[0] 4
-  $always=@(All $root | Where-Object {$_.Current.ClassName -eq 'ToggleSwitch'})[4]; $always.GetCurrentPattern($toggle).Toggle(); Start-Sleep 1
+  $always=@(All $root | Where-Object {$_.Current.ClassName -eq 'ToggleSwitch'})[3]; $always.GetCurrentPattern($toggle).Toggle(); Start-Sleep 1
   Check 'always showing is saved' ((Config).IndicatorAlways -eq $true)
   $other=Start-Process $Probe 'window' -PassThru
   try {
