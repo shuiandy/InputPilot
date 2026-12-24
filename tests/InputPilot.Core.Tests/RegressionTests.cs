@@ -47,6 +47,52 @@ public sealed class RegressionTests : IDisposable
         Assert.Equal(json, File.ReadAllText(file + ".bad"));
     }
 
+    [Theory]
+    [InlineData("""{"Process":"bad.exe","Name":"Bad","State":"Nonsense"}""")]
+    [InlineData("""{"Process":null,"Name":"Bad","State":"English"}""")]
+    [InlineData("""{"Process":" ","Name":"Bad","State":"English"}""")]
+    [InlineData("null")]
+    [InlineData("5")]
+    public void One_invalid_rule_at_startup_leaves_the_others(string bad)
+    {
+        string file = Path.Combine(_dir, "config.json");
+        string json = $$"""
+            {"Enabled":false,"Apps":[{"Process":"a.exe","Name":"A","State":"English"},{{bad}},{"Process":"b.exe","Name":"B","State":"Chinese"},{{bad}}],
+             "Sites":[{"Pattern":"a.org","State":"Chinese"},{"Pattern":"(","Kind":"Regex","State":"Chinese"}],"IndicatorSize":45,"RestoreManual":true}
+            """;
+        File.WriteAllText(file, json);
+        var store = new ConfigStore(_dir);
+        Assert.Equal(["a.exe", "b.exe"], store.Current.Apps.Select(r => r.Process));
+        Assert.Equal("a.org", Assert.Single(store.Current.Sites).Pattern);
+        Assert.False(store.Current.Enabled);
+        Assert.True(store.Current.RestoreManual);
+        Assert.Equal(new AppConfig().IndicatorSize, store.Current.IndicatorSize);
+        Assert.Equal(["Apps[1]", "Apps[3]", "IndicatorSize", "Sites[1]"], store.Problem!.Skipped.Order());
+        Assert.Equal(json, File.ReadAllText(file + ".bad"));
+        Assert.False(store.Import(file)); // importing stays all or nothing
+
+        store.SetAppRule("c.exe", "C", English);
+        store = new ConfigStore(_dir);
+        Assert.Null(store.Problem);
+        Assert.Equal(3, store.Current.Apps.Count);
+        Assert.Equal(json, File.ReadAllText(file + ".bad"));
+    }
+
+    [Theory]
+    [InlineData("{ nope")]
+    [InlineData("")]
+    [InlineData("null")]
+    [InlineData("[]")]
+    [InlineData("""{"Apps":[null],"Apps":[null]}""")]
+    public void A_file_that_cannot_be_read_gives_defaults_and_says_so(string text)
+    {
+        File.WriteAllText(Path.Combine(_dir, "config.json"), text);
+        var store = new ConfigStore(_dir);
+        Assert.Empty(store.Current.Apps);
+        Assert.Empty(store.Problem!.Skipped);
+        Assert.Equal(text, File.ReadAllText(Path.Combine(_dir, "config.json.bad")));
+    }
+
     [Fact]
     public void Edits_outside_the_effective_rule_never_undo_a_manual_switch()
     {
