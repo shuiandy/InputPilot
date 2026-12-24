@@ -7,8 +7,8 @@ namespace InputPilot.Core.Config;
 /// <summary>What the indicator says: "中", "微信输入法 中文" or "中 微信输入法".</summary>
 public enum IndicatorContent { Short, Name, ShortAndName }
 
-/// <summary>Colorful gives each state its own color. The rest look the same for all states, except where the user chose colors.</summary>
-public enum IndicatorScheme { Colorful, Soft, System, Light, Dark }
+/// <summary>Colorful and Soft give each state its own color. The rest look the same for all states. Custom is a color the user picked.</summary>
+public enum IndicatorScheme { Colorful, Soft, System, Light, Dark, Custom }
 
 /// <summary>The colors of one badge.</summary>
 public readonly record struct BadgeColors(Color Back, Color Text)
@@ -37,7 +37,14 @@ public static class IndicatorPalette
     /// <param name="state">Unknown for a message that is not about a state.</param>
     /// <param name="dark">Whether Windows shows apps in dark mode.</param>
     public static BadgeColors Of(InputState state, AppConfig config, bool dark) =>
-        Chosen(state, config) ?? (state.General() != state ? Chosen(state.General(), config) : null) ?? Default(state.General(), config.IndicatorScheme, dark);
+        Chosen(state, config) ?? (state.General() != state ? Chosen(state.General(), config) : null) ??
+        (config.IndicatorScheme == IndicatorScheme.Custom ? Custom(config) : Default(state.General(), config.IndicatorScheme, dark));
+
+    /// <summary>Whether the user chose colors for this state, or for its language as a whole.</summary>
+    public static bool HasOwn(InputState state, AppConfig config) => (Chosen(state, config) ?? Chosen(state.General(), config)) is not null;
+
+    /// <summary>The user's colors for all states.</summary>
+    public static BadgeColors Custom(AppConfig config) => Pair(config.IndicatorCustom?.Color, config.IndicatorCustom?.TextColor) ?? Presets[4];
 
     /// <summary>The user's own text for a state, else null.</summary>
     public static string? TextOf(InputState state, AppConfig config) =>
@@ -47,8 +54,10 @@ public static class IndicatorPalette
     public static string Hex(Color c) => $"#{c.R:X2}{c.G:X2}{c.B:X2}";
 
     private static BadgeColors? Chosen(InputState state, AppConfig config) =>
-        config.IndicatorColors.FirstOrDefault(c => c.State == state) is { } own && Parse(own.Color) is { } back
-            ? new BadgeColors(back, Parse(own.TextColor) ?? BadgeColors.TextOn(back)) : null;
+        config.IndicatorColors.FirstOrDefault(c => c.State == state) is { } own ? Pair(own.Color, own.TextColor) : null;
+
+    private static BadgeColors? Pair(string? color, string? textColor) =>
+        Parse(color) is { } back ? new BadgeColors(back, Parse(textColor) ?? BadgeColors.TextOn(back)) : null;
 
     private static BadgeColors Default(InputState state, IndicatorScheme scheme, bool dark) => scheme switch
     {

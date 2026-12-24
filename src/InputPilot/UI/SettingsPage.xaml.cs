@@ -10,13 +10,6 @@ namespace InputPilot.UI;
 
 public sealed partial class SettingsPage : Page
 {
-    private static readonly (IndicatorPosition Position, string Name)[] Positions =
-    [
-        (IndicatorPosition.Caret, "光标旁"), (IndicatorPosition.Mouse, "鼠标旁"),
-        (IndicatorPosition.WindowTop, "窗口顶部"), (IndicatorPosition.WindowCenter, "窗口中间"), (IndicatorPosition.BottomCenter, "窗口底部"),
-        (IndicatorPosition.ScreenTopRight, "屏幕右上角"), (IndicatorPosition.ScreenBottomRight, "屏幕右下角"), (IndicatorPosition.Off, "不显示"),
-    ];
-
     private readonly ConfigStore _config = App.Current.Config;
     private readonly IReadOnlyList<InputState> _states = Labels.States;
     private readonly (ShortcutAction Action, string Name, string Detail)[] _actions;
@@ -25,11 +18,6 @@ public sealed partial class SettingsPage : Page
     public SettingsPage()
     {
         InitializeComponent();
-        IndicatorChoice.ItemsSource = Positions.Select(p => p.Name).ToList();
-        SizeChoice.ItemsSource = (string[])["小", "中", "大"];
-        ContentChoice.ItemsSource = Enum.GetValues<IndicatorContent>().Select(c => Labels.Usual(_states.FirstOrDefault(InputState.Chinese), c)).ToList(); // shown by example
-        IconChoice.ItemsSource = (string[])["不显示", "原来的颜色", "和文字同色"];
-        SchemeChoice.ItemsSource = (string[])["彩色", "柔和", "跟随系统深浅色", "浅色", "深色"]; // in the order of IndicatorScheme
         Version.Text = $"InputPilot {typeof(App).Assembly.GetName().Version?.ToString(3)}，编译于 {File.GetLastWriteTime(typeof(App).Assembly.Location):yyyy-MM-dd HH:mm}";
         _actions =
         [
@@ -44,7 +32,6 @@ public sealed partial class SettingsPage : Page
         ];
         foreach (var (action, name, detail) in _actions)
             Shortcuts.Children.Add(new SettingsCard { Header = name, Description = detail, Content = new ShortcutBox(action, name) });
-        foreach (var state in _states) Looks.Children.Add(new SettingsCard { Header = Labels.Of(state), Content = new BadgeEditor(state) });
         var hotkeys = App.Current.Hotkeys;
         Loaded += (_, _) => { _config.Changed += OnConfig; hotkeys.Registered += OnConfig; Refresh(); };
         Unloaded += (_, _) => { _config.Changed -= OnConfig; hotkeys.Registered -= OnConfig; };
@@ -60,19 +47,6 @@ public sealed partial class SettingsPage : Page
         DetectedCard.Description = Labels.Detected() is { Length: > 0 } found ? found : "没有找到，请在 Windows 设置的“语言和区域”里添加";
         RestoreSwitch.IsOn = config.RestoreManual;
         StartupSwitch.IsOn = Startup.Enabled;
-        IndicatorChoice.SelectedIndex = Array.FindIndex(Positions, p => p.Position == config.Indicator);
-        SizeChoice.SelectedIndex = (int)config.IndicatorSize;
-        AlwaysSwitch.IsOn = config.IndicatorAlways;
-        CapsSwitch.IsOn = config.ShowCapsLock;
-        ContentChoice.SelectedIndex = (int)config.IndicatorContent;
-        IconChoice.SelectedIndex = !config.IndicatorIcon ? 0 : config.IndicatorIconTinted ? 2 : 1;
-        SchemeChoice.SelectedIndex = (int)config.IndicatorScheme;
-        SizeCard.IsEnabled = ContentCard.IsEnabled = IconCard.IsEnabled = SchemeCard.IsEnabled = AlwaysCard.IsEnabled = CapsCard.IsEnabled = config.Indicator != IndicatorPosition.Off;
-        foreach (SettingsCard card in Looks.Children)
-        {
-            card.IsEnabled = config.Indicator != IndicatorPosition.Off;
-            ((BadgeEditor)card.Content).Show(config);
-        }
         CycleButton.Content = config.Cycle.Count == 0 ? "没有选择" : string.Join("、", Labels.Names(config.Cycle));
         for (int i = 0; i < _actions.Length; i++)
         {
@@ -99,44 +73,6 @@ public sealed partial class SettingsPage : Page
     private void Enabled_Toggled(object sender, RoutedEventArgs e) { if (!_loading) _config.Update(c => c with { Enabled = EnabledSwitch.IsOn }); }
     private void Restore_Toggled(object sender, RoutedEventArgs e) { if (!_loading) _config.Update(c => c with { RestoreManual = RestoreSwitch.IsOn }); }
     private void Startup_Toggled(object sender, RoutedEventArgs e) { if (!_loading) Startup.Enabled = StartupSwitch.IsOn; }
-    private void Caps_Toggled(object sender, RoutedEventArgs e) { if (!_loading) _config.Update(c => c with { ShowCapsLock = CapsSwitch.IsOn }); }
-    private void Always_Toggled(object sender, RoutedEventArgs e) { if (!_loading) _config.Update(c => c with { IndicatorAlways = AlwaysSwitch.IsOn }); }
-
-    private void Indicator_Changed(object sender, SelectionChangedEventArgs e)
-    {
-        if (_loading || IndicatorChoice.SelectedIndex < 0) return;
-        _config.Update(c => c with { Indicator = Positions[IndicatorChoice.SelectedIndex].Position });
-        App.Current.PreviewIndicator(InputState.Chinese);
-    }
-
-    private void Size_Changed(object sender, SelectionChangedEventArgs e)
-    {
-        if (_loading || SizeChoice.SelectedIndex < 0) return;
-        _config.Update(c => c with { IndicatorSize = (IndicatorSize)SizeChoice.SelectedIndex });
-        App.Current.PreviewIndicator(InputState.Chinese);
-    }
-
-    private void Content_Changed(object sender, SelectionChangedEventArgs e)
-    {
-        if (_loading || ContentChoice.SelectedIndex < 0) return;
-        _config.Update(c => c with { IndicatorContent = (IndicatorContent)ContentChoice.SelectedIndex });
-        App.Current.PreviewIndicator(InputState.Chinese);
-    }
-
-    private void Icon_Changed(object sender, SelectionChangedEventArgs e)
-    {
-        if (_loading || IconChoice.SelectedIndex < 0) return;
-        _config.Update(c => c with { IndicatorIcon = IconChoice.SelectedIndex > 0, IndicatorIconTinted = IconChoice.SelectedIndex == 2 });
-        App.Current.PreviewIndicator(_states.FirstOrDefault(s => Labels.MethodOf(s) is not null, InputState.Chinese));
-    }
-
-    private void Scheme_Changed(object sender, SelectionChangedEventArgs e)
-    {
-        if (_loading || SchemeChoice.SelectedIndex < 0) return;
-        _config.Update(c => c with { IndicatorScheme = (IndicatorScheme)SchemeChoice.SelectedIndex });
-        App.Current.PreviewIndicator(InputState.Chinese);
-    }
-
     private async void Export_Click(object sender, RoutedEventArgs e)
     {
         var picker = new FileSavePicker(XamlRoot.ContentIslandEnvironment.AppWindowId) { SuggestedFileName = $"InputPilot-{DateTime.Now:yyyy-MM-dd}", DefaultFileExtension = ".json" };

@@ -87,12 +87,12 @@ try {
  Check 'terminal programs are saved, a path is refused' (((Config).Terminal.Program -join ',') -eq 'Claude,pwsh')
  Shot $h 'terminal'
  $nav[3].GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select(); Start-Sleep 1
- Shot $h 'settings'
+ Shot $h 'appearance'
  $combo=@(All $root | Where-Object {$_.Current.ClassName -eq 'ComboBox'})
  $badge=[W]::Find('InputPilot.Indicator',$p.Id); $wr=New-Object W+R; [void][W]::GetWindowRect($h,[ref]$wr)
  $names='Caret','Mouse','WindowTop','WindowCenter','BottomCenter','ScreenTopRight','ScreenBottomRight'; $seen=@()
  foreach($i in 1,2,3,4,5,6,0){
-  Pick $combo[0] $i
+  Pick $combo[3] $i
   $shown=$false; for($t=0;$t -lt 12 -and -not $shown;$t++){ $shown=[W]::IsWindowVisible($badge); if(-not $shown){Start-Sleep -Milliseconds 50} }
   $b=New-Object W+R; [void][W]::GetWindowRect($badge,[ref]$b); $seen+="$($b.L),$($b.T)"
   Check "badge at $($names[$i]): $($b.L),$($b.T) size $($b.Rt-$b.L)x$($b.B-$b.T)" ($shown -and (Config).Indicator -eq $names[$i])
@@ -101,27 +101,32 @@ try {
  Check 'each fixed position is a different place' (@($seen[1..5] | Select-Object -Unique).Count -eq 5)
  function Snap($name){ $shown=$false; for($t=0;$t -lt 20 -and -not $shown;$t++){ $shown=[W]::IsWindowVisible($badge); if(-not $shown){Start-Sleep -Milliseconds 50} }
   Start-Sleep -Milliseconds 100; $b=New-Object W+R; [void][W]::GetWindowRect($badge,[ref]$b); $script:width=$b.Rt-$b.L
-  $bmp=New-Object Drawing.Bitmap $script:width,($b.B-$b.T); [Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.L,$b.T,0,0,$bmp.Size); $bmp.Save("$Out\badge-$name.png"); $script:middle=$bmp.GetPixel(4*[int]($bmp.Height/26),[int]($bmp.Height/2)).Name }
- Pick $combo[2] 1; Snap 'name'
+  $bmp=New-Object Drawing.Bitmap $script:width,($b.B-$b.T); [Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.L,$b.T,0,0,$bmp.Size); $bmp.Save("$Out\badge-$name.png"); $script:middle=$bmp.GetPixel([int](3*$bmp.Height/26),[int]($bmp.Height/2)).Name }
+ Pick $combo[1] 1; Snap 'name'
  Check "badge shows the name, $width wide" ($width -gt 60 -and (Config).IndicatorContent -eq 'Name')
- Pick $combo[4] 4; Snap 'dark'
+ Pick $combo[0] 4; Snap 'dark'
  Check "dark scheme ($middle)" ($middle -eq 'ff2b2b2b' -and (Config).IndicatorScheme -eq 'Dark')
- $plain=$width; Pick $combo[3] 1; Snap 'icon'
+ $plain=$width; Pick $combo[2] 1; Snap 'icon'
  Check "icon is shown, $($width-$plain) wider" ($width -gt $plain -and (Config).IndicatorIcon -eq $true)
- Pick $combo[3] 2; Snap 'icon-tinted'
+ Pick $combo[2] 2; Snap 'icon-tinted'
  Check 'icon in the color of the text is saved' ((Config).IndicatorIcon -eq $true -and (Config).IndicatorIconTinted -eq $true)
  $own=All $root | Where-Object {$_.Current.ClassName -eq 'TextBox'} | Select-Object -First 1
  $own.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue('Hello'); Start-Sleep -Milliseconds 700; Snap 'own'
  Check 'own text is saved' (@((Config).IndicatorTexts)[0].Text -eq 'Hello')
- $look=All $root | Where-Object {$_.Current.ClassName -eq 'Button' -and $_.Current.Name -match "$([char]0x63D0)$([char]0x793A)$([char]0x989C)$([char]0x8272)"} | Select-Object -First 1
- $look.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep 1
- $pairs=@($A::RootElement.FindAll('Children',$mine) | ForEach-Object { All $_ } | Where-Object {$_.Current.ClassName -eq 'Button' -and $_.Current.Name -match '#[0-9A-F]{6}.*#[0-9A-F]{6}'})
- if($pairs.Count){ $pairs[8].GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -Milliseconds 300 }
- Shot $h 'colors'
- if([W]::GetForegroundWindow() -eq $h){ [W]::keybd_event(0x1B,0,0,0); [W]::keybd_event(0x1B,0,2,0) }; Start-Sleep 1 # closes the colors, which saves them
+ # the first 11 colors are for all states, the next 11 for the first state
+ $colors=@(All $root | Where-Object {$_.Current.ClassName -eq 'Button' -and $_.Current.Name -match '#[0-9A-F]{6}.*#[0-9A-F]{6}'})
+ $colors[2].GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -Milliseconds 100; Snap 'all'
+ Check "one color for all states ($middle)" ($middle -eq 'ff2e8b57' -and (Config).IndicatorScheme -eq 'Custom' -and (Config).IndicatorCustom.Color -eq '#2E8B57')
+ $colors[11+8].GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -Milliseconds 100; Snap 'state'
  $chosen=@((Config).IndicatorColors)[0]
- Check "picked colors are saved ($($chosen.Color) $($chosen.TextColor))" ($chosen.Color -eq '#FFD54A' -and $chosen.TextColor -eq '#000000')
+ Check "a color for one state ($($chosen.Color) $($chosen.TextColor))" ($chosen.Color -eq '#FFD54A' -and $chosen.TextColor -eq '#000000')
+ Shot $h 'appearance-changed'
+ $scroll=All $root | Where-Object {$_.Current.ClassName -eq 'ScrollViewer' -and $_.GetCurrentPropertyValue([Windows.Automation.ScrollPattern]::VerticallyScrollableProperty)} | Select-Object -First 1
+ if($scroll){ $scroll.GetCurrentPattern([Windows.Automation.ScrollPattern]::Pattern).SetScrollPercent(-1,100); Start-Sleep 1 }
+ Shot $h 'appearance-end'
  Start-Sleep 2; Check 'badge disappears again' (-not [W]::IsWindowVisible($badge))
+ $nav[4].GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select(); Start-Sleep 1
+ Shot $h 'settings'
  $keys=All $root | Where-Object {$_.Current.ClassName -eq 'Button' -and $_.Current.Name -match "$([char]0x70B9)$([char]0x51FB)"} | Select-Object -First 1
  $keys.SetFocus(); $keys.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep 1
  if([W]::GetForegroundWindow() -eq $h){
@@ -139,8 +144,9 @@ try {
  if($scroll){ $scroll.GetCurrentPattern([Windows.Automation.ScrollPattern]::Pattern).SetScrollPercent(-1,100); Start-Sleep 1 }
  Shot $h 'settings-end'
  if($Probe){
-  $combo=@(All $root | Where-Object {$_.Current.ClassName -eq 'ComboBox'}); Pick $combo[0] 4
-  $always=@(All $root | Where-Object {$_.Current.ClassName -eq 'ToggleSwitch'})[3]; $always.GetCurrentPattern($toggle).Toggle(); Start-Sleep 1
+  $nav[3].GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select(); Start-Sleep 1
+  $combo=@(All $root | Where-Object {$_.Current.ClassName -eq 'ComboBox'}); Pick $combo[3] 4
+  $always=@(All $root | Where-Object {$_.Current.ClassName -eq 'ToggleSwitch'})[0]; $always.GetCurrentPattern($toggle).Toggle(); Start-Sleep 1
   Check 'always showing is saved' ((Config).IndicatorAlways -eq $true)
   $other=Start-Process $Probe 'window' -PassThru
   try {

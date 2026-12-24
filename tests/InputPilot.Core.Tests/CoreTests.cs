@@ -661,6 +661,19 @@ public class IndicatorTests
     }
 
     [Fact]
+    public void One_picked_color_is_used_for_all_states_without_colors_of_their_own()
+    {
+        var store = Store(out string dir);
+        store.SetIndicatorCustom(Own);
+        store.SetIndicatorColors(InputState.English, IndicatorPalette.Presets[0]);
+        var config = new ConfigStore(dir).Current;
+        foreach (var state in new[] { InputState.Chinese, Pinyin, InputState.EnglishKeyboard, InputState.Unknown })
+            Assert.Equal(Hex(Own), Hex(IndicatorPalette.Of(state, config, true)));
+        Assert.Equal(Hex(IndicatorPalette.Presets[0]), Hex(IndicatorPalette.Of(InputState.English, config, true)));
+        Assert.True(IndicatorPalette.HasOwn(InputState.English, config) && !IndicatorPalette.HasOwn(Pinyin, config));
+    }
+
+    [Fact]
     public void Only_the_system_scheme_follows_windows()
     {
         foreach (var scheme in Enum.GetValues<IndicatorScheme>())
