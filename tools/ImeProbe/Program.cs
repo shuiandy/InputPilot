@@ -7,10 +7,19 @@ using InputPilot.Core.Interop;
 
 if (InputPilot.Core.Terminal.ConsoleScreens.RunIfRequested(args)) return 0;
 if (args is ["window"]) { EngineProbe.HostWindow(); return 0; }
+if (args.Contains("pinyin")) // any part, with Microsoft Pinyin while another Chinese input method is turned on too
+{
+    args = [.. args.Where(a => a != "pinyin")];
+    if (InputMethods.Choices(0x0804).FirstOrDefault(m => ChineseIme.Classify(m.Id.Clsid) == ImeKind.MicrosoftPinyin) is not { } pinyin)
+    { Console.WriteLine("Turn on Microsoft Pinyin next to another Chinese input method first."); return 2; }
+    Probe.Chinese = InputStates.ForMethod(pinyin.Id, InputState.Chinese);
+    Probe.English = InputStates.ForMethod(pinyin.Id, InputState.English);
+}
 bool features = args is ["features", _], terminalMode = args is ["terminal", _];
 bool claudeMode = args is ["claude", _, ..]; // claude <a folder Claude Code already trusts> [ask]
+bool coldMode = args is ["cold", ..];
 bool engineMode = args.Length > 0 && args[0] == "engine";
-int cycles = !features && !terminalMode && !claudeMode && args.Length > (engineMode ? 1 : 0) ? int.Parse(args[^1]) : 3;
+int cycles = !features && !terminalMode && !claudeMode && !coldMode && args.Length > (engineMode ? 1 : 0) ? int.Parse(args[^1]) : 3;
 string dir = Directory.CreateTempSubdirectory("inputpilot-probe").FullName;
 Console.OutputEncoding = System.Text.Encoding.UTF8;
 Console.WriteLine($"Chinese IME: {ChineseIme.Current}, zh layout 0x{ImeController.FindLayout(true):X}, en layout 0x{ImeController.FindLayout(false):X}");
@@ -29,6 +38,7 @@ try
 {
     if (terminalMode) allOk = TerminalProbe.Run(dir, args[1]);
     else if (claudeMode) allOk = ClaudeProbe.Run(dir, args[1], args.Contains("ask"));
+    else if (coldMode) allOk = Cold();
     else if (features) allOk = FeatureProbe.Run(dir, args[1]);
     else if (engineMode) allOk = EngineProbe.Run(dir, cycles, args.Length > 2 ? args[1] : @"C:\Program Files\Google\Chrome\Application\chrome.exe");
     else
@@ -93,9 +103,45 @@ bool Terminal()
     return ok;
 }
 
+// The first switch in a program that has just started, while its input method is still loading. Known: coming
+// from WeChat Input, Microsoft Pinyin loses keys pressed at once; 30 ms later it does not.
+bool Cold()
+{
+    bool ok = true;
+    foreach (int wait in new[] { 0, 30, 60, 100 })
+    {
+        int wrong = 0; const int Rounds = 16; var notes = new List<string>();
+        for (int i = 0; i < Rounds; i++)
+        {
+            using var host = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, "window") { UseShellExecute = false })!;
+            try
+            {
+                nint w = Probe.WaitWindow(h => Native.WindowText(h).StartsWith("IPW:") && Native.GetWindowThreadProcessId(h, out uint pid) != 0 && pid == host.Id);
+                if (!Probe.Focus(w)) { notes.Add("no focus"); wrong++; continue; }
+                nint target = ImeController.FocusTarget(w);
+                // Come from the other input method when there is one, else from the English keyboard.
+                var other = InputMethods.Choices(0x0804).FirstOrDefault(m => m.Id != Probe.Chinese.Method());
+                ime.Apply(target, i % 2 == 0 && other is not null ? InputStates.ForMethod(other.Id, InputState.Chinese) : InputState.EnglishKeyboard);
+                var clock = Stopwatch.StartNew();
+                bool applied = ime.Apply(target, Probe.Chinese);
+                long took = clock.ElapsedMilliseconds;
+                Thread.Sleep(wait);
+                foreach (char c in "NIHAO ") Probe.Key(c, w);
+                Thread.Sleep(300);
+                string text = Native.WindowText(w)[4..];
+                if (!applied || text != "你好") { wrong++; notes.Add($"#{i} '{text}' applied={applied} {took}ms"); }
+            }
+            finally { try { host.Kill(); } catch { } }
+        }
+        Console.WriteLine($"first switch, typing after {wait} ms: {wrong}/{Rounds} wrong {string.Join(" | ", notes)}");
+        ok &= wrong == 0;
+    }
+    return ok;
+}
+
 bool Run(string name, nint hwnd, Func<string> read, Action clear)
 {
-    InputState[] sequence = [InputState.Chinese, InputState.English, InputState.EnglishKeyboard, InputState.English, InputState.Chinese, InputState.EnglishKeyboard];
+    InputState[] sequence = [Probe.Chinese, Probe.English, InputState.EnglishKeyboard, Probe.English, Probe.Chinese, InputState.EnglishKeyboard];
     int pass = 0, total = 0; var times = new List<long>();
     for (int i = 0; i < cycles; i++)
         foreach (var wanted in sequence)
@@ -110,7 +156,7 @@ bool Run(string name, nint hwnd, Func<string> read, Action clear)
             Thread.Sleep(200);
             string text = read().Trim();
             bool typedChinese = text.Any(c => c >= 0x4E00 && c <= 0x9FFF);
-            bool good = applied && text.Length > 0 && typedChinese == (wanted == InputState.Chinese);
+            bool good = applied && text.Length > 0 && typedChinese == (wanted == Probe.Chinese);
             total++; if (good) pass++;
             else Console.WriteLine($"  {name} #{i} {wanted}: applied={applied} text='{text}' now={ime.Read(target)}");
         }
@@ -123,6 +169,9 @@ bool Run(string name, nint hwnd, Func<string> read, Action clear)
 
 static class Probe
 {
+    /// <summary>What the checks ask for: any Chinese input method, or a certain one.</summary>
+    public static InputState Chinese = InputState.Chinese, English = InputState.English;
+
     [StructLayout(LayoutKind.Sequential)] struct KEYBDINPUT { public ushort vk, scan; public uint flags, time; public nint extra; }
     [StructLayout(LayoutKind.Sequential)] struct MOUSEINPUT { public int dx, dy; public uint data, flags, time; public nint extra; }
     [StructLayout(LayoutKind.Explicit)] struct Union { [FieldOffset(0)] public MOUSEINPUT mi; [FieldOffset(0)] public KEYBDINPUT ki; }
