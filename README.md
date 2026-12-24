@@ -34,10 +34,13 @@ Windows 上按程序和网站自动切换输入法中英文状态的小工具，
     ImeProbe features methods         # 同一语言的两个中文输入法之间切换，需要微信输入法和另一个都已启用
     ImeProbe features taps            # 单按、双击修饰键，轮换，大写锁定
     ImeProbe features fast            # 极快连打 60 次，标点顺序不能错
+    ImeProbe features firefox         # Firefox 里的英文标点
+    ImeProbe cold                     # 刚启动的程序里第一次切换后立刻打字
     ImeProbe terminal panes           # 终端规则；single 测启动和退出程序
     ImeProbe claude <目录> [ask]      # 真正的 Claude Code 会话，目录要已被它信任；加 ask 会发两句短消息，测回答期间的状态
     ImeProbe engine 3                 # 引擎端到端：切窗口、切标签页、地址栏、手动切换
     ImeProbe engine <浏览器 exe> 3    # 换一个浏览器
+    ImeProbe features chrome pinyin   # 改用微软拼音测，它和另一个中文输入法都要启用；数字、cold、claude、features terminal 也能加
     pwsh tools\ui-check.ps1 -Exe <InputPilot.exe> -Out <目录>   # 界面和托盘
     pwsh tools\probe-all.ps1 -BuildRoot <编译目录>            # 依次跑全部，电脑空闲时才跑，期间暂停正在运行的实例
 
@@ -87,7 +90,8 @@ Windows 上按程序和网站自动切换输入法中英文状态的小工具，
 - WSL 和 SSH 里面的程序认不出来，只能看到 `wsl` 或 `ssh`；VS Code 等内置终端不支持。
 - 传统控制台窗口（conhost）里所有规则都无效：它报告的线程不是真正管输入的线程。
 - 微信输入法在拼音后面直接打 @、#、% 等符号时，会把拼音当作字母留下（如 nihao@）。这是它自己的混合输入，要先按空格上屏。
+- 刚启动的程序里，从微信输入法第一次切到微软拼音后，30 毫秒内按的键会变成字母。正常打字碰不到。
 - 用方向键或翻页键选过候选后，紧接着的那个标点交给输入法处理，会是中文标点。
-- 只在微信输入法 3.0.4、微软拼音和英文键盘上实测过，其中微软拼音只测了普通文本框；中英文以外的键盘只有单元测试。
+- 只在微信输入法 3.0.4、微软拼音和英文键盘上实测过，浏览器测过 Chrome 和 Firefox；中英文以外的键盘只有单元测试。
 - 同一语言的多个键盘布局（如美式和 Dvorak）不能分别指定，多个输入法可以。
 - F1 到 F12 是功能键还是媒体键由键盘固件决定，程序改不了，所以没有做这个切换。

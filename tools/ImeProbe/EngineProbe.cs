@@ -33,9 +33,9 @@ static class EngineProbe
         _ = Serve(listener);
 
         var store = new ConfigStore(Path.Combine(dir, "config"));
-        store.SetAppRule("ImeProbe.exe", "Probe", InputState.Chinese);
-        store.SetSiteRule("localhost", InputState.English);
-        store.SetSiteRule("127.0.0.1", InputState.Chinese);
+        store.SetAppRule("ImeProbe.exe", "Probe", Probe.Chinese);
+        store.SetSiteRule("localhost", Probe.English);
+        store.SetSiteRule("127.0.0.1", Probe.Chinese);
         store.Update(c => c with { AddressBar = InputState.EnglishKeyboard });
 
         EngineStatus? status = null;
@@ -45,7 +45,7 @@ static class EngineProbe
         engine.Failed += e => Console.WriteLine("engine error: " + e);
 
         using var host = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, "window") { UseShellExecute = false })!;
-        using var browser = Process.Start(new ProcessStartInfo(chrome, $"--user-data-dir=\"{Path.Combine(dir, "chrome")}\" --no-first-run --no-default-browser-check --window-size=800,500 http://localhost:{port}/ http://127.0.0.1:{port}/") { UseShellExecute = false })!;
+        using var browser = Process.Start(new ProcessStartInfo(chrome, Arguments(chrome, dir, $"http://localhost:{port}/ http://127.0.0.1:{port}/")) { UseShellExecute = false })!;
         int pass = 0, total = 0; var latency = new List<long>();
         try
         {
@@ -56,19 +56,19 @@ static class EngineProbe
             engine.Start();
             for (int i = 0; i < cycles; i++)
             {
-                Step("program rule", InputState.Chinese, () => Probe.Focus(form), form, "IPW:");
-                Step("site rule localhost", InputState.English, () => { Probe.Focus(web); Probe.Chord(0x11, '1', web); }, web, "IPP:");
-                Step("site rule 127.0.0.1", InputState.Chinese, () => Probe.Chord(0x11, '2', web), web, "IPP:");
-                Step("back to localhost", InputState.English, () => Probe.Chord(0x11, '1', web), web, "IPP:");
+                Step("program rule", Probe.Chinese, () => Probe.Focus(form), form, "IPW:");
+                Step("site rule localhost", Probe.English, () => { Probe.Focus(web); Probe.Chord(0x11, '1', web); }, web, "IPP:");
+                Step("site rule 127.0.0.1", Probe.Chinese, () => Probe.Chord(0x11, '2', web), web, "IPP:");
+                Step("back to localhost", Probe.English, () => Probe.Chord(0x11, '1', web), web, "IPP:");
             }
 
             // A manual change must stick while the user stays, and the rule must return on re-entry.
-            Probe.Focus(form); Wait(InputState.Chinese); Thread.Sleep(600);
-            new ImeController().Apply(ImeController.FocusTarget(form), InputState.English);
+            Probe.Focus(form); Wait(Probe.Chinese); Thread.Sleep(600);
+            new ImeController().Apply(ImeController.FocusTarget(form), Probe.English);
             Thread.Sleep(1200);
-            Check("manual change is kept", new ImeController().Read(ImeController.FocusTarget(form)).State == InputState.English);
+            Check("manual change is kept", new ImeController().Read(ImeController.FocusTarget(form)).State == Probe.English);
             Probe.Focus(web); Thread.Sleep(400);
-            Step("rule returns on re-entry", InputState.Chinese, () => Probe.Focus(form), form, "IPW:");
+            Step("rule returns on re-entry", Probe.Chinese, () => Probe.Focus(form), form, "IPW:");
 
             Probe.Focus(web); Thread.Sleep(400);
             Probe.Chord(0x11, 'L', web);
@@ -95,10 +95,10 @@ static class EngineProbe
             Thread.Sleep(80);
             foreach (char c in "NIHAO ") Probe.Key(c, hwnd);
             Thread.Sleep(250);
-            string text = Native.WindowText(hwnd)[prefix.Length..].Split([" - ", " 和另外", " and 1 more"], StringSplitOptions.None)[0].Trim();
+            string text = Native.WindowText(hwnd)[prefix.Length..].Split([" - ", " \u2014 ", " 和另外", " and 1 more"], StringSplitOptions.None)[0].Trim();
             bool chinese = text.Any(c => c >= 0x4E00 && c <= 0x9FFF);
             Check($"{name} (typed '{text}', status {status?.State}, site {status?.Context.Site})",
-                reached && text.Length > 0 && chinese == (wanted == InputState.Chinese));
+                reached && text.Length > 0 && chinese == (wanted == Probe.Chinese));
         }
 
         bool Wait(InputState wanted)
@@ -112,6 +112,21 @@ static class EngineProbe
             total++;
             if (ok) pass++; else Console.WriteLine("  FAIL " + name);
         }
+    }
+
+    /// <summary>A browser with a profile of its own, so that nothing of the user's is opened or changed.</summary>
+    internal static string Arguments(string exe, string dir, string pages)
+    {
+        if (!Path.GetFileName(exe).Equals("firefox.exe", StringComparison.OrdinalIgnoreCase))
+            return $"--user-data-dir=\"{Path.Combine(dir, "chrome")}\" --no-first-run --no-default-browser-check --window-size=800,500 {pages}";
+        string profile = Directory.CreateDirectory(Path.Combine(dir, "firefox")).FullName;
+        File.WriteAllLines(Path.Combine(profile, "user.js"),
+        [
+            "user_pref('browser.shell.checkDefaultBrowser', false);", "user_pref('browser.aboutwelcome.enabled', false);",
+            "user_pref('datareporting.policy.dataSubmissionEnabled', false);", "user_pref('toolkit.telemetry.reportingpolicy.firstRun', false);",
+            "user_pref('browser.startup.homepage_override.mstone', 'ignore');", "user_pref('termsofuse.bypassNotification', true);",
+        ]);
+        return $"-no-remote -profile \"{profile}\" {pages}";
     }
 
     private static async Task Serve(TcpListener listener)

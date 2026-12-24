@@ -17,8 +17,8 @@ static class ClaudeProbe
         var store = new ConfigStore(Path.Combine(dir, "config"));
         store.SetAppRule("WindowsTerminal.exe", "Terminal", InputState.EnglishKeyboard);
         store.SetAppPunctuation("WindowsTerminal.exe", "Terminal", true);
-        store.SetTerminalRule("pwsh", InputState.English);
-        store.SetTerminalRule("claude", InputState.Chinese);
+        store.SetTerminalRule("pwsh", Probe.English);
+        store.SetTerminalRule("claude", Probe.Chinese);
 
         EngineStatus? status = null;
         var history = new List<string>();
@@ -48,7 +48,7 @@ static class ClaudeProbe
             if (w == 0) { Console.WriteLine("terminal window not found"); return false; }
             Probe.Focus(w);
             engine.Start();
-            Expect("shell", InputState.English, "pwsh");
+            Expect("shell", Probe.English, "pwsh");
             if (!Launch("claude\r")) return false;
             Typing("first session");
 
@@ -59,31 +59,31 @@ static class ClaudeProbe
                 Keys("ZHIHUIFUSHOUDAO ");
                 Probe.Key(0x0D, w);
                 bool steady = true;
-                for (int i = 0; i < 100; i++) { Thread.Sleep(100); steady &= status?.State == InputState.Chinese; }
+                for (int i = 0; i < 100; i++) { Thread.Sleep(100); steady &= status?.State == Probe.Chinese; }
                 Check("the state stays Chinese while it answers", steady);
                 Typing("after an answer");
-                new ImeController().Apply(ImeController.FocusTarget(w), InputState.English);
+                new ImeController().Apply(ImeController.FocusTarget(w), Probe.English);
                 Clear();
                 Keys("OK");
                 Probe.Key(0x0D, w);
                 Thread.Sleep(10000);
-                Check("a manual change survives an answer", new ImeController().Read(ImeController.FocusTarget(w)).State == InputState.English);
+                Check("a manual change survives an answer", new ImeController().Read(ImeController.FocusTarget(w)).State == Probe.English);
             }
 
             Wt("split-pane " + Shell("b"));
-            Expect("shell next to it", InputState.English, "pwsh");
+            Expect("shell next to it", Probe.English, "pwsh");
             Wt("move-focus left");
-            Expect("back to Claude Code", InputState.Chinese, "claude");
+            Expect("back to Claude Code", Probe.Chinese, "claude");
             Typing("in a pane");
             Wt("move-focus right");
-            Expect("shell again", InputState.English, "pwsh");
+            Expect("shell again", Probe.English, "pwsh");
             if (!Launch("claude\r")) return false;
             Typing("two sessions side by side");
             Clear();
             Probe.Chord(0x11, 'C', w); Thread.Sleep(300); Probe.Chord(0x11, 'C', w);
-            Expect("one session ended", InputState.English, "pwsh");
+            Expect("one session ended", Probe.English, "pwsh");
             Wt("move-focus left");
-            Expect("the other one still runs", InputState.Chinese, "claude");
+            Expect("the other one still runs", Probe.Chinese, "claude");
         }
         finally
         {
@@ -98,7 +98,7 @@ static class ClaudeProbe
             Thread.Sleep(500);
             Keys(command.TrimEnd('\r').ToUpperInvariant());
             Probe.Key(0x0D, w);
-            Expect("Claude Code starts", InputState.Chinese, "claude");
+            Expect("Claude Code starts", Probe.Chinese, "claude");
             string text = "";
             for (int i = 0; i < 200 && !text.Contains("Claude Code v"); i++) { Thread.Sleep(100); text = Screen(); }
             Thread.Sleep(2500);
@@ -121,7 +121,7 @@ static class ClaudeProbe
                     else Probe.Key(FeatureProbe.Vk(keys[i]), w);
                 Thread.Sleep(700);
                 string input = Input();
-                Check($"{where}, {keys} -> '{input}' ({status?.State})", input == want);
+                Check($"{where}, {keys} -> '{input}' ({status?.State.General()})", input == want);
             }
             Clear();
         }
@@ -153,7 +153,7 @@ static class ClaudeProbe
             while (since.ElapsedMilliseconds < 8000 && !Right()) Thread.Sleep(20);
             long took = since.ElapsedMilliseconds;
             Thread.Sleep(700);
-            Check($"{name} ({took} ms; now {status?.State}, {status?.Context.Programs.Replace('\n', '<')})", Right());
+            Check($"{name} ({took} ms; now {status?.State.General()}, {status?.Context.Programs.Replace('\n', '<')})", Right());
             if (!Right()) lock (history) Console.WriteLine("       " + string.Join("  ", history));
         }
 

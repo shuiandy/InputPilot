@@ -11,9 +11,9 @@ static class FeatureProbe
     public static bool Run(string dir, string part)
     {
         var store = new ConfigStore(Path.Combine(dir, "config"));
-        foreach (string p in new[] { "ImeProbe.exe", "chrome.exe", "WindowsTerminal.exe" })
+        foreach (string p in new[] { "ImeProbe.exe", "chrome.exe", "firefox.exe", "WindowsTerminal.exe" })
         {
-            store.SetAppRule(p, p, InputState.Chinese);
+            store.SetAppRule(p, p, Probe.Chinese);
             store.SetAppPunctuation(p, p, true);
         }
         store.SetShortcut(ShortcutAction.Chinese, "Ctrl+Shift+F9");
@@ -66,6 +66,7 @@ static class FeatureProbe
         if (part == "methods") Methods();
         if (part == "fast") Fast();
         if (part == "chrome") Chrome();
+        if (part == "firefox") Firefox();
         if (part == "terminal") Terminal();
         Console.WriteLine($"Features: {pass}/{total} passed");
         return pass == total;
@@ -128,7 +129,7 @@ static class FeatureProbe
             Thread.Sleep(pause == 0 ? 600 : 250);
             string text = read();
             Check($"{name} -> '{text}' (state {status?.State})", good(text) && status?.State.General() == InputState.Chinese);
-            if (status?.State.General() != InputState.Chinese) new ImeController().Apply(ImeController.FocusTarget(w), InputState.Chinese);
+            if (status?.State.General() != InputState.Chinese) new ImeController().Apply(ImeController.FocusTarget(w), Probe.Chinese);
         }
 
         void Taps()
@@ -270,6 +271,21 @@ static class FeatureProbe
                 nint w = Probe.WaitWindow(h => Native.WindowText(h).StartsWith("IPP:"));
                 Thread.Sleep(1000);
                 Punctuation("Chrome", w, () => Native.WindowText(w)[4..], () => { Probe.Key(0x1B, w); Probe.Key(0x78, w); });
+            }
+            finally { try { process.Kill(true); } catch { } }
+        }
+
+        void Firefox()
+        {
+            const string Exe = @"C:\Program Files\Mozilla Firefox\firefox.exe";
+            string page = Path.Combine(dir, "features.html");
+            File.WriteAllText(page, "<!doctype html><meta charset=utf-8><title>IPP:</title><textarea id=t autofocus style='width:90%;height:300px'></textarea><script>t.oninput=()=>document.title='IPP:'+t.value;t.onkeydown=e=>{if(e.key=='F9'){t.value='';document.title='IPP:'}}</script>");
+            using var process = Process.Start(new ProcessStartInfo(Exe, EngineProbe.Arguments(Exe, dir, $"\"file:///{page.Replace('\\', '/')}\"")) { UseShellExecute = false })!;
+            try
+            {
+                nint w = Probe.WaitWindow(h => Native.WindowText(h).StartsWith("IPP:"));
+                Thread.Sleep(2000);
+                Punctuation("Firefox", w, () => Native.WindowText(w)[4..].Split(" \u2014 ")[0], () => { Probe.Key(0x1B, w); Probe.Key(0x78, w); });
             }
             finally { try { process.Kill(true); } catch { } }
         }
