@@ -64,8 +64,9 @@ public sealed partial class SettingsPage : Page
         AlwaysSwitch.IsOn = config.IndicatorAlways;
         CapsSwitch.IsOn = config.ShowCapsLock;
         ContentChoice.SelectedIndex = (int)config.IndicatorContent;
+        IconSwitch.IsOn = config.IndicatorIcon;
         SchemeChoice.SelectedIndex = (int)config.IndicatorScheme;
-        SizeCard.IsEnabled = ContentCard.IsEnabled = SchemeCard.IsEnabled = AlwaysCard.IsEnabled = CapsCard.IsEnabled = config.Indicator != IndicatorPosition.Off;
+        SizeCard.IsEnabled = ContentCard.IsEnabled = IconCard.IsEnabled = SchemeCard.IsEnabled = AlwaysCard.IsEnabled = CapsCard.IsEnabled = config.Indicator != IndicatorPosition.Off;
         foreach (SettingsCard card in Looks.Children)
         {
             card.IsEnabled = config.Indicator != IndicatorPosition.Off;
@@ -119,6 +120,13 @@ public sealed partial class SettingsPage : Page
         if (_loading || ContentChoice.SelectedIndex < 0) return;
         _config.Update(c => c with { IndicatorContent = (IndicatorContent)ContentChoice.SelectedIndex });
         App.Current.PreviewIndicator(InputState.Chinese);
+    }
+
+    private void Icon_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        _config.Update(c => c with { IndicatorIcon = IconSwitch.IsOn });
+        App.Current.PreviewIndicator(_states.FirstOrDefault(s => Labels.MethodOf(s) is not null, InputState.Chinese));
     }
 
     private void Scheme_Changed(object sender, SelectionChangedEventArgs e)
