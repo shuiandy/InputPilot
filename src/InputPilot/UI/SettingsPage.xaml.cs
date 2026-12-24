@@ -3,9 +3,7 @@ using InputPilot.Core.Config;
 using InputPilot.Core.Ime;
 using InputPilot.Services;
 using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media;
 using Microsoft.Windows.Storage.Pickers;
 
 namespace InputPilot.UI;
@@ -21,7 +19,6 @@ public sealed partial class SettingsPage : Page
 
     private readonly ConfigStore _config = App.Current.Config;
     private readonly IReadOnlyList<InputState> _states = Labels.States;
-    private readonly IReadOnlyList<InputState> _colored = [.. Labels.States.Select(s => s.General()).Distinct()]; // the badge does not name the method
     private readonly (ShortcutAction Action, string Name, string Detail)[] _actions;
     private bool _loading;
 
@@ -30,6 +27,8 @@ public sealed partial class SettingsPage : Page
         InitializeComponent();
         IndicatorChoice.ItemsSource = Positions.Select(p => p.Name).ToList();
         SizeChoice.ItemsSource = (string[])["小", "中", "大"];
+        ContentChoice.ItemsSource = Enum.GetValues<IndicatorContent>().Select(c => Labels.Usual(_states.FirstOrDefault(InputState.Chinese), c)).ToList(); // shown by example
+        SchemeChoice.ItemsSource = (string[])["彩色", "柔和", "跟随系统深浅色", "浅色", "深色"]; // in the order of IndicatorScheme
         Version.Text = $"InputPilot {typeof(App).Assembly.GetName().Version?.ToString(3)}，编译于 {File.GetLastWriteTime(typeof(App).Assembly.Location):yyyy-MM-dd HH:mm}";
         _actions =
         [
@@ -44,7 +43,7 @@ public sealed partial class SettingsPage : Page
         ];
         foreach (var (action, name, detail) in _actions)
             Shortcuts.Children.Add(new SettingsCard { Header = name, Description = detail, Content = new ShortcutBox(action, name) });
-        foreach (var state in _colored) Colors.Children.Add(ColorButton(state));
+        foreach (var state in _states) Looks.Children.Add(new SettingsCard { Header = Labels.Of(state), Content = new BadgeEditor(state) });
         var hotkeys = App.Current.Hotkeys;
         Loaded += (_, _) => { _config.Changed += OnConfig; hotkeys.Registered += OnConfig; Refresh(); };
         Unloaded += (_, _) => { _config.Changed -= OnConfig; hotkeys.Registered -= OnConfig; };
@@ -64,8 +63,14 @@ public sealed partial class SettingsPage : Page
         SizeChoice.SelectedIndex = (int)config.IndicatorSize;
         AlwaysSwitch.IsOn = config.IndicatorAlways;
         CapsSwitch.IsOn = config.ShowCapsLock;
-        SizeCard.IsEnabled = ColorCard.IsEnabled = AlwaysCard.IsEnabled = CapsCard.IsEnabled = config.Indicator != IndicatorPosition.Off;
-        for (int i = 0; i < _colored.Count; i++) ((Button)Colors.Children[i]).Background = Brush(_colored[i], config);
+        ContentChoice.SelectedIndex = (int)config.IndicatorContent;
+        SchemeChoice.SelectedIndex = (int)config.IndicatorScheme;
+        SizeCard.IsEnabled = ContentCard.IsEnabled = SchemeCard.IsEnabled = AlwaysCard.IsEnabled = CapsCard.IsEnabled = config.Indicator != IndicatorPosition.Off;
+        foreach (SettingsCard card in Looks.Children)
+        {
+            card.IsEnabled = config.Indicator != IndicatorPosition.Off;
+            ((BadgeEditor)card.Content).Show(config);
+        }
         CycleButton.Content = config.Cycle.Count == 0 ? "没有选择" : string.Join("、", Labels.Names(config.Cycle));
         for (int i = 0; i < _actions.Length; i++)
         {
@@ -76,32 +81,6 @@ public sealed partial class SettingsPage : Page
                 ? "这个组合已被其他程序占用，请换一个" : _actions[i].Detail;
         }
         _loading = false;
-    }
-
-    private static SolidColorBrush Brush(InputState state, AppConfig config)
-    {
-        var c = Labels.ColorOf(state, config);
-        return new SolidColorBrush(Windows.UI.Color.FromArgb(255, c.R, c.G, c.B));
-    }
-
-    private Button ColorButton(InputState state)
-    {
-        var picker = new ColorPicker { IsAlphaEnabled = false, IsMoreButtonVisible = true, IsColorChannelTextInputVisible = false };
-        var reset = new Button { Content = "恢复默认", Margin = new Thickness(0, 8, 0, 0) };
-        var flyout = new Flyout { Content = new StackPanel { Children = { picker, reset } } };
-        bool chosen = false;
-        void Save(string? color)
-        {
-            _config.Update(c => c with { IndicatorColors = [.. c.IndicatorColors.Where(x => x.State != state), .. color is null ? Array.Empty<StateColor>() : [new StateColor(state, color)]] });
-            App.Current.PreviewIndicator(state);
-        }
-        flyout.Opening += (_, _) => { picker.Color = Brush(state, _config.Current).Color; chosen = false; };
-        picker.ColorChanged += (_, _) => chosen = true;
-        flyout.Closed += (_, _) => { if (chosen) Save($"#{picker.Color.R:X2}{picker.Color.G:X2}{picker.Color.B:X2}"); };
-        reset.Click += (_, _) => { chosen = false; Save(null); flyout.Hide(); };
-        var button = new Button { Content = Labels.Short(state), MinWidth = 40, Foreground = new SolidColorBrush(Microsoft.UI.Colors.White), Flyout = flyout };
-        AutomationProperties.SetName(button, $"“{Labels.Short(state)}”的颜色");
-        return button;
     }
 
     private void CycleMenu_Opening(object? sender, object e)
@@ -132,6 +111,20 @@ public sealed partial class SettingsPage : Page
     {
         if (_loading || SizeChoice.SelectedIndex < 0) return;
         _config.Update(c => c with { IndicatorSize = (IndicatorSize)SizeChoice.SelectedIndex });
+        App.Current.PreviewIndicator(InputState.Chinese);
+    }
+
+    private void Content_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || ContentChoice.SelectedIndex < 0) return;
+        _config.Update(c => c with { IndicatorContent = (IndicatorContent)ContentChoice.SelectedIndex });
+        App.Current.PreviewIndicator(InputState.Chinese);
+    }
+
+    private void Scheme_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || SchemeChoice.SelectedIndex < 0) return;
+        _config.Update(c => c with { IndicatorScheme = (IndicatorScheme)SchemeChoice.SelectedIndex });
         App.Current.PreviewIndicator(InputState.Chinese);
     }
 

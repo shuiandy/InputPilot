@@ -12,8 +12,12 @@ public enum IndicatorPosition { Caret, BottomCenter, Off, Mouse, WindowTop, Wind
 
 public enum IndicatorSize { Small, Medium, Large }
 
-/// <param name="Color">"#RRGGBB"</param>
-public sealed record StateColor(InputState State, string Color);
+/// <param name="Color">The background, "#RRGGBB".</param>
+/// <param name="TextColor">Null means black or white, whichever can be read.</param>
+public sealed record StateColor(InputState State, string Color, string? TextColor = null);
+
+/// <summary>The user's own text on the indicator, in place of the usual one.</summary>
+public sealed record StateText(InputState State, string Text);
 
 /// <summary>Regex is matched against "host/path?query".</summary>
 public enum SiteRuleKind { WithSubdomains, ExactHost, Regex }
@@ -73,7 +77,10 @@ public sealed record AppConfig
 
     public IndicatorPosition Indicator { get; init; } = IndicatorPosition.Caret;
     public IndicatorSize IndicatorSize { get; init; } = IndicatorSize.Medium;
+    public IndicatorContent IndicatorContent { get; init; } = IndicatorContent.Short;
+    public IndicatorScheme IndicatorScheme { get; init; } = IndicatorScheme.Colorful;
     public IReadOnlyList<StateColor> IndicatorColors { get; init; } = [];
+    public IReadOnlyList<StateText> IndicatorTexts { get; init; } = [];
 
     /// <summary>Keep the indicator on screen instead of showing it only after a change.</summary>
     public bool IndicatorAlways { get; init; }
@@ -137,6 +144,22 @@ public sealed class ConfigStore
 
     public void SetAppIndicator(string process, string name, bool hide) =>
         ChangeApp(process, rule => OrNothing((rule ?? new AppRule(process, name, InputState.Unknown)) with { HideIndicator = hide }));
+
+    /// <summary>Null goes back to the color scheme, also where the colors were chosen for the language as a whole.</summary>
+    public void SetIndicatorColors(InputState state, BadgeColors? colors) => Update(c => c with
+    {
+        IndicatorColors = colors is { } own
+            ? [.. c.IndicatorColors.Where(x => x.State != state), new StateColor(state, IndicatorPalette.Hex(own.Back), IndicatorPalette.Hex(own.Text))]
+            : [.. c.IndicatorColors.Where(x => x.State != state && x.State != state.General())],
+    });
+
+    /// <summary>Nothing goes back to the usual text, also where the text was chosen for the language as a whole.</summary>
+    public void SetIndicatorText(InputState state, string? text) => Update(c => c with
+    {
+        IndicatorTexts = !string.IsNullOrWhiteSpace(text)
+            ? [.. c.IndicatorTexts.Where(x => x.State != state), new StateText(state, text.Trim())]
+            : [.. c.IndicatorTexts.Where(x => x.State != state && x.State != state.General())],
+    });
 
     private static AppRule? OrNothing(AppRule rule) => rule is { State: InputState.Unknown, EnglishPunctuation: false, HideIndicator: false } ? null : rule;
 
@@ -204,7 +227,7 @@ public sealed class ConfigStore
         return config with
         {
             Apps = config.Apps ?? [], Sites = config.Sites ?? [], Terminal = config.Terminal ?? [], Shortcuts = config.Shortcuts ?? [],
-            IndicatorColors = config.IndicatorColors ?? [], Cycle = config.Cycle ?? [],
+            IndicatorColors = config.IndicatorColors ?? [], IndicatorTexts = config.IndicatorTexts ?? [], Cycle = config.Cycle ?? [],
         };
     }
 
