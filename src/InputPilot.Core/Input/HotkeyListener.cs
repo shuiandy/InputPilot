@@ -31,7 +31,7 @@ public sealed class HotkeyListener : IDisposable
     }
 
     /// <summary>Raised on the hotkey thread with the time the keys first went down.</summary>
-    public event Action<ShortcutAction, long>? Pressed;
+    public event Action<ShortcutAction, long, InputTarget>? Pressed;
     public event Action? Registered;
 
     /// <summary>Raised instead of <see cref="Pressed"/> while suspended, on the hotkey thread.</summary>
@@ -45,7 +45,8 @@ public sealed class HotkeyListener : IDisposable
 
     private void OnMessage(uint message, nint id)
     {
-        if (message == WmHotkey && id >= 0 && id < _registered.Count) Pressed?.Invoke(_registered[(int)id], Environment.TickCount64);
+        if (message == WmHotkey && id >= 0 && id < _registered.Count)
+            Pressed?.Invoke(_registered[(int)id], Environment.TickCount64, InputTarget.Current);
     }
 
     private bool OnKey(bool down, in KeyboardHook.Key key)
@@ -58,8 +59,10 @@ public sealed class HotkeyListener : IDisposable
         if (!_taps.TryGetValue(tap.Tap with { Twice = twice }, out var action)) return false;
         // A lone release would open a menu (Alt) or switch the IME (Shift), so press another key first. The second
         // of two taps must get through instead: it undoes what the first one did.
+        var target = InputTarget.Current;
+        long since = twice ? tap.Since : Environment.TickCount64;
         if (!twice) KeyboardHook.SendMask();
-        _thread.Post(() => Pressed?.Invoke(action, twice ? tap.Since : Environment.TickCount64));
+        _thread.Post(() => Pressed?.Invoke(action, since, target));
         return false;
     }
 

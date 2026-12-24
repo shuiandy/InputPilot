@@ -37,7 +37,7 @@ public sealed partial class SitesPage : Page
         AddressBar.ItemsSource = Labels.Names(_barStates).Prepend("不单独处理").ToList();
         AddressBar.SelectedIndex = _barStates.ToList().IndexOf(config.AddressBar) + 1;
         Rules.ItemsSource = config.Sites.Select(r => new SwitchableRuleItem(r.Pattern, Describe(r), r.State, r.Enabled,
-            s => _config.SetSiteRule(r.Pattern, s), on => _config.SetSiteEnabled(r.Pattern, on))).ToList();
+            s => _config.SetSiteRule(r.Pattern, s, r.Kind), on => _config.SetSiteEnabled(r.Pattern, on, r.Kind))).ToList();
         Empty.Visibility = config.Sites.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         _loading = false;
     }

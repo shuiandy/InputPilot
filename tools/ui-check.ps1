@@ -7,6 +7,7 @@ public static class W{
 [StructLayout(LayoutKind.Sequential)]public struct R{public int L,T,Rt,B;}
 [StructLayout(LayoutKind.Sequential)]public struct ID{public int cb;public IntPtr h;public uint id;public Guid g;}
 [DllImport("user32.dll")]public static extern bool GetWindowRect(IntPtr h,out R r);
+[DllImport("user32.dll")]public static extern uint GetDpiForWindow(IntPtr h);
 [DllImport("user32.dll")]public static extern bool PrintWindow(IntPtr h,IntPtr dc,uint f);
 [DllImport("user32.dll",CharSet=CharSet.Unicode)]public static extern IntPtr FindWindowExW(IntPtr p,IntPtr a,string c,string t);
 [DllImport("user32.dll")]public static extern bool IsWindowVisible(IntPtr h);
@@ -28,8 +29,8 @@ $data=Join-Path $Out 'data'; New-Item -ItemType Directory -Force $data | Out-Nul
 '{"Enabled":false,"Apps":[{"Process":"chrome.exe","Name":"Google Chrome","State":"Chinese","EnglishPunctuation":true},{"Process":"notrunning.exe","Name":"Not running","State":"English"}],"Sites":[{"Pattern":"github.com","State":"English"}]}' | Set-Content "$data\config.json"
 Remove-Item "$data\error.log" -ErrorAction SilentlyContinue
 $env:INPUTPILOT_DATA=$data
-$script:bad=0
-function Check($name,$ok){ if(-not $ok){$script:bad++}; "$(if($ok){'ok  '}else{'FAIL'}) $name" }
+$script:bad=0; $script:total=0
+function Check($name,$ok){ $script:total++; if(-not $ok){$script:bad++}; "$(if($ok){'ok  '}else{'FAIL'}) $name" }
 function Shot($h,$n){$r=New-Object W+R;[void][W]::GetWindowRect($h,[ref]$r);$b=New-Object Drawing.Bitmap ($r.Rt-$r.L),($r.B-$r.T);$g=[Drawing.Graphics]::FromImage($b);$dc=$g.GetHdc();[void][W]::PrintWindow($h,$dc,2);$g.ReleaseHdc($dc);$b.Save("$Out\$n.png")}
 function Config { Get-Content "$data\config.json" -Raw | ConvertFrom-Json }
 function U([int[]]$codes){ -join ($codes | ForEach-Object { [char]$_ }) }
@@ -163,6 +164,35 @@ try {
    } else { Check 'lasting badge (window was not in front)' $false }
   } finally { if(-not $other.HasExited){ Stop-Process -Id $other.Id } }
  }
+ # Recheck controls that used to be present in the UI tree but clipped in a narrow window.
+ $scale=[W]::GetDpiForWindow($h)/96
+ [void][W]::SetWindowPos($h,[IntPtr]0,0,0,[int](610*$scale),[int](610*$scale),0x16)
+ Start-Sleep -Milliseconds 500
+ foreach($i in 1,2){
+  $nav[$i].GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select(); Start-Sleep -Milliseconds 500
+  $field=All $root | Where-Object {$_.Current.ClassName -eq 'TextBox'} | Select-Object -First 1
+  $name=if($i -eq 1){'sites'}else{'terminal'}
+  Check "narrow $name input has room for typing" ($field.Current.BoundingRectangle.Width / $scale -ge 165)
+  Shot $h "$name-narrow"
+ }
+ $nav[3].GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select(); Start-Sleep -Milliseconds 500
+ $own=All $root | Where-Object {$_.Current.ClassName -eq 'TextBox'} | Select-Object -First 1
+ $own.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue(([string][char]0x6587)*24); Start-Sleep 1
+ $scroll=All $root | Where-Object {$_.Current.ClassName -eq 'ScrollViewer' -and $_.GetCurrentPropertyValue([Windows.Automation.ScrollPattern]::VerticallyScrollableProperty)} | Select-Object -First 1
+ if($scroll){
+  $pattern=$scroll.GetCurrentPattern([Windows.Automation.ScrollPattern]::Pattern)
+  $view=$scroll.Current.BoundingRectangle
+  $travel=$view.Height*(100/$pattern.Current.VerticalViewSize-1)
+  $percent=$pattern.Current.VerticalScrollPercent+100*($own.Current.BoundingRectangle.Top-$view.Top-60*$scale)/$travel
+  $pattern.SetScrollPercent(-1,[Math]::Clamp([double]$percent,0.0,100.0)); Start-Sleep -Milliseconds 500
+ }
+ $right=$root.Current.BoundingRectangle.Right
+ foreach($suffix in (U @(0x6062,0x590D,0x9ED8,0x8BA4,0x989C,0x8272)), (U @(0x66F4,0x591A,0x989C,0x8272))){
+  $button=All $root | Where-Object {$_.Current.ClassName -eq 'Button' -and $_.Current.Name.EndsWith($suffix) -and -not $_.Current.IsOffscreen -and $_.Current.BoundingRectangle.Top -ge $own.Current.BoundingRectangle.Top-2} | Select-Object -First 1
+  $bounds=$button.Current.BoundingRectangle
+  Check "narrow appearance button within window ($suffix)" ($button -and $bounds.Width / $scale -ge 75 -and $bounds.Right -le $right)
+ }
+ Shot $h 'appearance-narrow'
  [void][W]::PostMessageW($tray,0x8001,[IntPtr]0,[IntPtr]0x205); Start-Sleep 1
  $menu=[W]::Find('#32768',$p.Id)
  Check 'tray menu opens' ($menu -ne 0)
@@ -171,6 +201,7 @@ try {
  Check 'closing the window keeps it running' (-not $p.HasExited)
  "memory after closing: private $([int]($p.PrivateMemorySize64/1MB)) MB"
  Check 'no logged errors' (-not (Test-Path "$data\error.log"))
+ "UI: $($script:total-$script:bad)/$script:total passed"
  if(Test-Path "$data\error.log"){Get-Content "$data\error.log" -TotalCount 20}
 } finally { if(-not $p.HasExited){Stop-Process -Id $p.Id} }
 exit $script:bad

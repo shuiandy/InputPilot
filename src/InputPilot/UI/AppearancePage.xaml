@@ -2,14 +2,15 @@
 <Page x:Class="InputPilot.UI.AppearancePage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:controls="using:CommunityToolkit.WinUI.Controls">
+    xmlns:controls="using:CommunityToolkit.WinUI.Controls"
+    xmlns:local="using:InputPilot.UI">
     <ScrollViewer>
         <StackPanel Padding="28,12,28,28" MaxWidth="900" Spacing="4">
             <TextBlock Text="外观" Style="{StaticResource TitleTextBlockStyle}"/>
             <TextBlock Text="切换程序或输入状态时短暂显示的提示" Margin="0,0,0,12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
             <Border Padding="16" CornerRadius="{StaticResource ControlCornerRadius}" BorderThickness="1"
                     Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
-                <StackPanel x:Name="Preview" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="12" MinHeight="40"/>
+                <local:FlowPanel x:Name="Preview" HorizontalAlignment="Center" Spacing="12" MinHeight="40"/>
             </Border>
 
             <TextBlock Text="颜色" Style="{StaticResource SectionTextStyle}"/>

@@ -62,10 +62,10 @@ public sealed partial class SettingsPage : Page
     private void CycleMenu_Opening(object? sender, object e)
     {
         CycleMenu.Items.Clear();
-        foreach (var state in _states)
+        foreach (var state in InputStates.CycleOptions(_states, _config.Current.Cycle))
         {
             var item = new ToggleMenuFlyoutItem { Text = Labels.Of(state), IsChecked = _config.Current.Cycle.Contains(state) };
-            item.Click += (_, _) => _config.Update(c => c with { Cycle = [.. _states.Where(s => s == state ? item.IsChecked : c.Cycle.Contains(s))] });
+            item.Click += (_, _) => _config.Update(c => c with { Cycle = InputStates.ChangeCycle(c.Cycle, state, item.IsChecked) });
             CycleMenu.Items.Add(item);
         }
     }
@@ -85,7 +85,11 @@ public sealed partial class SettingsPage : Page
     {
         var picker = new FileOpenPicker(XamlRoot.ContentIslandEnvironment.AppWindowId) { FileTypeFilter = { ".json" } };
         if (await picker.PickSingleFileAsync() is { } file)
-            Report(() => _config.Import(file.Path), "已导入。原来的设置保存为 config.json.before-import。", "这不是 InputPilot 的设置文件，没有改动任何设置。");
+        {
+            string? field = null;
+            Report(() => _config.Import(file.Path, out field), "已导入。原来的设置保存为 config.json.before-import。", "设置文件无效，没有改动任何设置。");
+            if (!string.IsNullOrEmpty(field)) BackupResult.Message += $" 请检查 {field}。";
+        }
     }
 
     private void Report(Func<bool> work, string success, string refused)

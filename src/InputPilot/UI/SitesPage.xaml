@@ -11,13 +11,12 @@
                        TextWrapping="Wrap" Margin="0,4,0,0" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
 
             <TextBlock Text="添加网站" Style="{StaticResource SectionTextStyle}"/>
-            <Grid ColumnSpacing="8">
-                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <local:FlowPanel FirstFieldMinWidth="170">
                 <TextBox x:Name="Pattern" PlaceholderText="github.com，可以带路径" KeyDown="Pattern_KeyDown" AutomationProperties.Name="网址"/>
-                <ComboBox x:Name="NewKind" Grid.Column="1" SelectionChanged="NewKind_Changed" AutomationProperties.Name="匹配方式"/>
-                <ComboBox x:Name="NewState" Grid.Column="2" MinWidth="120" AutomationProperties.Name="输入状态"/>
-                <Button Grid.Column="3" Content="添加" Style="{StaticResource AccentButtonStyle}" Click="Add_Click"/>
-            </Grid>
+                <ComboBox x:Name="NewKind" SelectionChanged="NewKind_Changed" AutomationProperties.Name="匹配方式"/>
+                <ComboBox x:Name="NewState" MinWidth="120" AutomationProperties.Name="输入状态"/>
+                <Button Content="添加" Style="{StaticResource AccentButtonStyle}" Click="Add_Click"/>
+            </local:FlowPanel>
             <TextBlock x:Name="Error" Text="" Visibility="Collapsed" Margin="1,4,0,0" Foreground="{ThemeResource SystemFillColorCriticalBrush}"/>
 
             <TextBlock Text="规则" Style="{StaticResource SectionTextStyle}"/>

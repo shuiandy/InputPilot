@@ -27,43 +27,75 @@ public sealed class PunctuationFilter : IDisposable
     private int _heldReplayed; // the first entries of _held: older keys, held back a second time
     private int _replaying;    // replayed keys that have not come through the hook yet
     private long _holdingSince;
-    private (char Character, bool Shift)? _waiting; // typed once the pinyin before it has been committed
+    // Reference identity distinguishes A -> B -> A and consecutive commits of the same punctuation.
+    private sealed record Session(InputTarget Target, ImeKind Kind);
+    private sealed record Commit(Session Owner, char Character, bool Shift);
+    private Commit? _waiting;
+    private Session? _active;  // published by the engine, invalidated immediately on focus loss
+    private Session? _session; // owns the queue, accessed only on the hook thread
     private MessageThread? _thread;
     private KeyboardHook? _hook;
-    private volatile nint _window;
 
     public PunctuationFilter(Action<Exception>? onError = null) => _onError = onError;
 
-    /// <summary>The window to act in, or 0 for none. Cheap to call repeatedly.</summary>
-    public void SetWindow(nint window)
+    /// <summary>Only the engine queries input methods. The hook never waits for COM.</summary>
+    public void SetTarget(InputTarget target, ImeKind kind)
     {
-        if (window == _window) return;
-        _window = window;
-        if (window == 0 && _thread is null) return;
+        if (Volatile.Read(ref _active) is { } current && current.Target == target && current.Kind == kind) return;
         _thread ??= new MessageThread("InputPilot.Punctuation", onError: _onError);
+        if (!target.IsCurrent) return;
+        Volatile.Write(ref _active, new Session(target, kind));
         _thread.Post(Update);
     }
 
-    private void Update()
+    public void CheckFocus()
     {
-        _tracker.Reset();
-        if (_window == 0) Unhook();
-        else if (_hook is null)
-        {
-            _hook = new KeyboardHook(Handle, _onError);
-        }
+        if (Volatile.Read(ref _active) is { } owner && !owner.Target.IsCurrent) Cancel(owner);
     }
 
-    private void Unhook()
+    public void Cancel()
     {
-        if (_waiting is { } waiting) Finish(waiting); else Release();
-        _hook?.Dispose();
-        _hook = null;
-        // Nothing passes the hook any more, so whatever is still held goes out as it is.
-        if (_held.Count > 0) Send(_held);
+        if (Interlocked.Exchange(ref _active, null) is not null) _thread?.Post(Update);
+    }
+
+    private void Cancel(Session owner)
+    {
+        if (ReferenceEquals(Interlocked.CompareExchange(ref _active, null, owner), owner)) _thread?.Post(Update);
+    }
+
+    private bool Current(Session owner) => ReferenceEquals(Volatile.Read(ref _active), owner) && owner.Target.IsCurrent;
+
+    private void Update()
+    {
+        var next = Volatile.Read(ref _active);
+        if (!ReferenceEquals(next, _session)) { Discard(); _session = next; }
+        if (next is null) { _hook?.Dispose(); _hook = null; }
+        else _hook ??= new KeyboardHook(Handle, _onError);
+    }
+
+    private void Discard()
+    {
+        // Never flush text on focus loss. A previously delivered Shift-down still needs its up.
+        var releases = ModifierReleases(_held);
         _held.Clear();
         _swallowed.Clear();
         (_waiting, _heldReplayed, _replaying) = (null, 0, 0);
+        _tracker.Reset();
+        if (releases.Count > 0) Send(releases);
+    }
+
+    internal static List<KeyboardHook.INPUT> ModifierReleases(List<KeyboardHook.INPUT> held)
+    {
+        List<KeyboardHook.INPUT> releases = [];
+        HashSet<ushort> pressed = [];
+        foreach (var input in held)
+        {
+            var key = input.key;
+            if (ModifierTap.FromKey(key.vk) == 0 && key.vk is not (0x5B or 0x5C)) continue;
+            if ((key.flags & 2) == 0) pressed.Add(key.vk);
+            else if (!pressed.Remove(key.vk)) releases.Add(Key(key.vk, key.scan, key.flags));
+        }
+        return releases;
     }
 
     private bool Holding => _waiting is not null || _replaying > 0 || _held.Count > 0;
@@ -74,6 +106,12 @@ public sealed class PunctuationFilter : IDisposable
         if (key.Extra is Own or KeyboardHook.Mask) return false;
         uint vk = key.Vk;
         bool replayed = key.Extra == Replayed;
+        if (_session is not { } owner || !Current(owner))
+        {
+            if (_session is { } stale) Cancel(stale);
+            return replayed;
+        }
+        if (replayed && _replaying == 0) return true;
         if (replayed && _replaying > 0 && --_replaying == 0) _thread!.Post(Release); // for keys held meanwhile
         else if (Holding && Environment.TickCount64 - _holdingSince > HoldLimitMs)
         {
@@ -92,55 +130,62 @@ public sealed class PunctuationFilter : IDisposable
         }
         if (!down) return false;
         _swallowed.Remove(vk); // a press that gets through needs its release too
-        if (Native.GetForegroundWindow() != _window) { _tracker.Reset(); return false; }
 
         bool shift = Down(0x10);
+        bool shown = CandidatesVisible(owner.Kind);
         var decision = _tracker.KeyDown((int)vk, shift, Down(0x11) || Down(0x12) || Down(0x5B) || Down(0x5C),
-            (GetKeyState(0x14) & 1) != 0, CandidatesVisible(), Environment.TickCount64);
+            (GetKeyState(0x14) & 1) != 0, shown, Environment.TickCount64);
         if (decision.Character is not { } character) return false;
         if (decision.CommitFirst)
         {
-            bool shown = CandidatesVisible();
-            if (!Send(CommitKeys())) return false;
-            _waiting = (character, shift);
+            if (!Current(owner) || !Send(CommitKeys(owner.Kind))) return false;
+            var pending = _waiting = new Commit(owner, character, shift);
             _holdingSince = Environment.TickCount64;
-            _ = Task.Run(() => WaitForCommit((character, shift), shown));
+            _ = Task.Run(() => WaitForCommit(pending, shown));
         }
-        else if (!Send(Character(character, shift))) return false;
+        else if (!Current(owner) || !Send(Character(character, shift))) return false;
         _swallowed.Add(vk);
         return true;
     }
 
     /// <summary>The IME commits asynchronously; a character sent right behind the space can land in front of the text.</summary>
-    private void WaitForCommit((char Character, bool Shift) waiting, bool shown)
+    private void WaitForCommit(Commit waiting, bool shown)
     {
         // Typed so fast that the window has not appeared yet: that it is not there says nothing for a while.
         if (!shown) Thread.Sleep(UnseenMs);
         for (int attempt = 1; ; attempt++)
         {
             long start = Environment.TickCount64;
-            do Thread.Sleep(CommitMs); while (CandidatesVisible() && Environment.TickCount64 - start < CommitTimeoutMs);
-            if (!CandidatesVisible() || attempt == CommitAttempts) break;
-            Send(CommitKeys()); // the first candidate covered only part of the pinyin
+            do
+            {
+                Thread.Sleep(CommitMs);
+                if (!Current(waiting.Owner)) { Cancel(waiting.Owner); return; }
+            } while (CandidatesVisible(waiting.Owner.Kind) && Environment.TickCount64 - start < CommitTimeoutMs);
+            if (!CandidatesVisible(waiting.Owner.Kind) || attempt == CommitAttempts) break;
+            _thread?.Post(() =>
+            {
+                if (ReferenceEquals(_waiting, waiting) && Current(waiting.Owner)) Send(CommitKeys(waiting.Owner.Kind));
+            });
         }
-        if (ChineseIme.Recent != ImeKind.WeChat) Thread.Sleep(SettleMs);
+        if (waiting.Owner.Kind != ImeKind.WeChat) Thread.Sleep(SettleMs);
         _thread?.Post(() => Finish(waiting));
     }
 
     /// <summary>Microsoft Pinyin takes Shift+Space for its full-width shortcut, so let go of Shift for a moment.</summary>
-    private static List<KeyboardHook.INPUT> CommitKeys()
+    private static List<KeyboardHook.INPUT> CommitKeys(ImeKind kind)
     {
         List<KeyboardHook.INPUT> space = [Key(Space, 0x39, 0), Key(Space, 0x39, 2)];
-        if (!Down(0x10) || ChineseIme.Recent == ImeKind.WeChat) return space;
+        if (!Down(0x10) || kind == ImeKind.WeChat) return space;
         var (vk, scan) = Down(0xA1) ? ((ushort)0xA1, (ushort)0x36) : ((ushort)0xA0, (ushort)0x2A);
         return [Key(F24, 0x76, 0), Key(F24, 0x76, 2), Key(vk, scan, 2), .. space, Key(vk, scan, 0)]; // F24: not a lone tap
     }
 
-    private void Finish((char Character, bool Shift) waiting)
+    private void Finish(Commit waiting)
     {
-        if (_waiting != waiting) return; // given up already
+        if (!ReferenceEquals(_waiting, waiting)) return;
+        if (!Current(waiting.Owner)) { Cancel(waiting.Owner); return; }
         _waiting = null;
-        if (Native.GetForegroundWindow() == _window || _window == 0) Send(Character(waiting.Character, waiting.Shift));
+        Send(Character(waiting.Character, waiting.Shift));
         Release();
     }
 
@@ -151,6 +196,7 @@ public sealed class PunctuationFilter : IDisposable
     private void Release()
     {
         if (_waiting is not null || _replaying > 0 || _held.Count == 0) return;
+        if (_session is not { } owner || !Current(owner)) { Discard(); return; }
         List<KeyboardHook.INPUT> inputs = [.. _held];
         _held.Clear();
         _heldReplayed = 0;
@@ -161,9 +207,9 @@ public sealed class PunctuationFilter : IDisposable
 
     private static bool Down(int vk) => GetAsyncKeyState(vk) < 0;
 
-    private static bool CandidatesVisible()
+    private static bool CandidatesVisible(ImeKind kind)
     {
-        if (ChineseIme.Recent == ImeKind.WeChat)
+        if (kind == ImeKind.WeChat)
         {
             for (nint h = 0; (h = FindWindowExW(0, h, WeChatCandidates, null)) != 0;)
                 if (Native.IsWindowVisible(h)) return true;
@@ -190,8 +236,7 @@ public sealed class PunctuationFilter : IDisposable
 
     public void Dispose()
     {
-        _window = 0;
-        _thread?.Post(Unhook);
+        Cancel();
         _thread?.Dispose();
     }
 

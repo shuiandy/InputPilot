@@ -11,19 +11,15 @@ namespace InputPilot.Core.Engine;
 public sealed record InputContext(nint Window, string Process, string? ProcessPath, string? Site, bool AddressBar, string Programs = "")
 {
     /// <summary>The part of the context that decides the state; a change here means "entered a new place".</summary>
-    public string Key(AppConfig config)
-    {
-        if (AddressBar && config.AddressBar != InputState.Unknown) return "bar:" + Process;
-        return SiteMatcher.Match(config.Sites, Site) is { } rule ? "site:" + rule.Pattern
-            : TerminalRule(config) is { } terminal ? "term:" + terminal.Program : "app:" + Process;
-    }
+    public string Key(AppConfig config) => Match(config).Key;
+    public InputState? Rule(AppConfig config) => Match(config).Rule;
 
-    public InputState? Rule(AppConfig config)
+    internal (string Key, InputState? Rule) Match(AppConfig config)
     {
-        if (AddressBar && config.AddressBar != InputState.Unknown) return config.AddressBar;
-        if (SiteMatcher.Match(config.Sites, Site) is { } site) return site.State;
-        if (TerminalRule(config) is { } terminal) return terminal.State;
-        return config.App(Process)?.State is { } state and not InputState.Unknown ? state : null;
+        if (AddressBar && config.AddressBar != InputState.Unknown) return ("bar:" + Process.ToUpperInvariant(), config.AddressBar);
+        if (SiteMatcher.Match(config.Sites, Site) is { } site) return (site.Key, site.State);
+        if (TerminalRule(config) is { } terminal) return ("term:" + terminal.Program.ToUpperInvariant(), terminal.State);
+        return ("app:" + Process.ToUpperInvariant(), config.App(Process)?.State is { } state and not InputState.Unknown ? state : null);
     }
 
     private TerminalRule? TerminalRule(AppConfig config) =>

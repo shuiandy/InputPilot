@@ -28,14 +28,15 @@ static class FeatureProbe
         engine.StatusChanged += s => status = s;
         engine.Failed += e => Console.WriteLine("engine error: " + e);
         using var hotkeys = new HotkeyListener(store, e => Console.WriteLine("hotkey error: " + e));
-        hotkeys.Pressed += (a, since) => { pressed = a; engine.Run(a, since); };
+        hotkeys.Pressed += (a, since, target) => { pressed = a; engine.Run(a, since, target); };
         engine.Start();
 
         if (part == "win32") using (var host = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, "window") { UseShellExecute = false })!)
         {
             try
             {
-                nint w = Probe.WaitWindow(h => Native.WindowText(h).StartsWith("IPW:"));
+                nint w = Probe.WaitWindow(h => Native.WindowText(h).StartsWith("IPW:")
+                    && Native.GetWindowThreadProcessId(h, out uint pid) != 0 && pid == host.Id);
                 Thread.Sleep(500);
                 string Read() => Native.WindowText(w)[4..];
                 void Clear() { Probe.Key(0x1B, w); Probe.Key(0x78, w); }
@@ -58,7 +59,40 @@ static class FeatureProbe
 
                 store.SetAppPunctuation("ImeProbe.exe", "", false);
                 Thread.Sleep(500);
+                Check("changing punctuation keeps manual English", status?.State == InputState.English);
+                engine.Run(ShortcutAction.Chinese, Environment.TickCount64);
+                Thread.Sleep(700);
                 Expect("switched off gives Chinese punctuation", w, Read, Clear, "NIHAO,", t => t == "你好，");
+                store.Update(c => c with { RestoreManual = true });
+                store.SetAppRule("ImeProbe.exe", "Probe", Probe.English);
+                Thread.Sleep(700);
+                Check("edited rule takes priority", status?.State == Probe.English);
+                engine.Run(ShortcutAction.Chinese, Environment.TickCount64);
+                Thread.Sleep(700);
+                store.Update(c => c with { IndicatorSize = IndicatorSize.Large });
+                Thread.Sleep(600);
+                Check("appearance change keeps manual Chinese", status?.State == Probe.Chinese);
+                var installed = InputMethods.Enabled().Where(m => m.Id.Language == 0x0804).ToList();
+                if (installed.Count == 1)
+                {
+                    var ime = new ImeController();
+                    foreach (var mode in new[] { InputState.English, InputState.Chinese })
+                    {
+                        var specific = InputStates.ForMethod(installed[0].Id, mode);
+                        bool applied = ime.Apply(ImeController.FocusTarget(w), specific, origin: InputTarget.Current);
+                        Thread.Sleep(500);
+                        Clear();
+                        foreach (char c in "NIHAO ") Send(c, w);
+                        Thread.Sleep(300);
+                        string text = Read();
+                        Check($"saved specific method with only one installed: {mode}, typed '{text}'",
+                            applied && text.Length > 0 && text.Any(Han) == (mode == InputState.Chinese));
+                    }
+                }
+                store.SetAppRule("ImeProbe.exe", "Probe", Probe.Chinese);
+                store.SetAppPunctuation("ImeProbe.exe", "", true);
+                Thread.Sleep(700);
+                FocusChanges(w, Clear);
             }
             finally { try { host.Kill(); } catch { } }
         }
@@ -70,6 +104,56 @@ static class FeatureProbe
         if (part == "terminal") Terminal();
         Console.WriteLine($"Features: {pass}/{total} passed");
         return pass == total;
+
+        void FocusChanges(nint first, Action clear)
+        {
+            using var other = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, "window") { UseShellExecute = false })!;
+            try
+            {
+                nint second = Probe.WaitWindow(h => Native.WindowText(h).StartsWith("IPW:")
+                    && Native.GetWindowThreadProcessId(h, out uint pid) != 0 && pid == other.Id);
+                if (second == 0) throw new InvalidOperationException("Second test window did not open.");
+                // Compare immediate focus loss with the same sequence while the filter is off.
+                // An interrupted IME composition may leave raw letters in the original edit box.
+                for (int i = 0; i < 15; i++)
+                {
+                    bool baseline = i >= 10;
+                    if (i == 10) store.SetAppPunctuation("ImeProbe.exe", "", false);
+                    if (!Probe.Focus(first)) throw new InvalidOperationException("Test window lost focus.");
+                    Thread.Sleep(500);
+                    clear();
+                    Thread.Sleep(100);
+                    bool immediate = baseline || i % 2 == 0;
+                    foreach (char c in "NIHAO") Probe.Key(Vk(c), first, immediate ? 0 : 25);
+                    Probe.Key(Vk(','), first, 0);
+                    Probe.Key('X', first, 0);
+                    // On alternate runs, try to switch after composition but before the delayed punctuation.
+                    var start = Stopwatch.StartNew();
+                    while (!immediate && Native.WindowText(first) == "IPW:" && start.ElapsedMilliseconds < 20) Thread.Sleep(1);
+                    long delay = start.ElapsedMilliseconds;
+                    if (!Probe.Focus(second)) throw new InvalidOperationException("Could not switch to second test window.");
+                    Thread.Sleep(500);
+                    string a = Native.WindowText(first), b = Native.WindowText(second);
+                    Check($"no delayed input in second window {i + 1} (filter {!baseline}, {delay}ms, first '{a}', second '{b}')",
+                        a.StartsWith("IPW:") && b == "IPW:" && (immediate || a.Skip(4).Any(Han)));
+                }
+                engine.Run(ShortcutAction.English, Environment.TickCount64, new InputTarget(first, first));
+                Thread.Sleep(600);
+                Check("expired shortcut target ignored", status?.Context.Window == second && status.State == Probe.Chinese);
+                if (!Probe.Focus(first)) throw new InvalidOperationException("Test window lost focus.");
+                Thread.Sleep(600);
+                pressed = null;
+                Probe.Chord([0x11, 0x10], 0x79, first, () =>
+                {
+                    if (!SpinWait.SpinUntil(() => pressed == ShortcutAction.English, 400) || !Probe.Focus(second))
+                        throw new InvalidOperationException("Could not move focus during the shortcut.");
+                });
+                Thread.Sleep(700);
+                Check("switching windows while modifiers are held cancels the shortcut",
+                    status?.Context.Window == second && status.State == Probe.Chinese);
+            }
+            finally { if (!other.HasExited) other.Kill(); }
+        }
 
         // How often does fast typing end up in the wrong order? One lucky run proves nothing.
         void Fast()
@@ -178,7 +262,8 @@ static class FeatureProbe
                 Set((ShortcutAction.Cycle, "LAlt"));
                 Expect("Alt does not open a menu", InputState.English, () => Probe.Tap(LAlt, w));
                 Set((ShortcutAction.Cycle, "LShift x2"));
-                // New settings apply the rule again, so this starts from Chinese.
+                Expect("rebinding shortcuts preserves English", InputState.English, () => { });
+                Expect("start double tap test in Chinese", InputState.Chinese, () => engine.Run(ShortcutAction.Chinese, Environment.TickCount64));
                 for (int i = 0; i < 8; i++)
                     Expect($"double Shift cycles, {i}", i % 2 == 0 ? InputState.English : InputState.Chinese, () => { Probe.Tap(LShift, w, 20 + 15 * (i / 2)); Probe.Tap(LShift, w, 20 + 15 * (i / 2)); });
                 Set((ShortcutAction.ToggleEnabled, "LShift x2"));
