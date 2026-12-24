@@ -1,15 +1,20 @@
+using System.Globalization;
+using System.Runtime.InteropServices;
 using InputPilot.Core.Config;
 using InputPilot.Core.Engine;
 using InputPilot.Core.Ime;
 using InputPilot.Core.Input;
+using InputPilot.Core.Languages;
 using InputPilot.Services;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
+using Microsoft.Windows.Globalization;
 
 namespace InputPilot;
 
 public partial class App : Application
 {
+    private static readonly CultureInfo Windows = CultureInfo.CurrentUICulture; // before it is changed below
     private static Mutex? _instance;
     private EventWaitHandle? _showRequest;
     private DispatcherQueue _ui = null!;
@@ -49,6 +54,8 @@ public partial class App : Application
         DispatcherShutdownMode = DispatcherShutdownMode.OnExplicitShutdown;
         _ui = DispatcherQueue.GetForCurrentThread();
         Config = new ConfigStore(ConfigStore.DefaultDirectory);
+        UseLanguage();
+        Config.Changed += OnConfig; // first, so that the others already find the new language
         new Thread(() => { while (_showRequest.WaitOne()) _ui.TryEnqueue(ShowWindow); }) { IsBackground = true }.Start();
 
         _indicator = new Indicator(Config);
@@ -75,16 +82,34 @@ public partial class App : Application
         UpdateInstall.ReportStarted();
     }
 
+    private void OnConfig()
+    {
+        string before = Texts.Current;
+        UseLanguage();
+        if (Texts.Current != before) _ui.TryEnqueue(() => _window?.ShowLanguage());
+    }
+
+    private void UseLanguage()
+    {
+        Texts.Use(Config.Current.Language, Windows);
+        var culture = CultureInfo.GetCultureInfo(Texts.Current);
+        if (Equals(CultureInfo.DefaultThreadCurrentUICulture, culture)) return;
+        CultureInfo.DefaultThreadCurrentUICulture = culture; // the names of keyboards
+        // The texts WinUI and Windows bring along, such as the menu of a text box. Some change only after a restart.
+        ApplicationLanguages.PrimaryLanguageOverride = Texts.Current;
+        SetProcessPreferredUILanguages(0x8, CultureInfo.CreateSpecificCulture(Texts.Current).Name + '\0', out _);
+    }
+
     private void OnShortcut(ShortcutAction action, long since, InputTarget target)
     {
         if (_engine?.Run(action, since, target) != false) return;
         Config.Update(c => c with { Enabled = !c.Enabled });
-        _indicator?.ShowText(Config.Current.Enabled ? "自动切换已开启" : "自动切换已暂停");
+        _indicator?.ShowText(Config.Current.Enabled ? Texts.Get("message.enabled") : Texts.Get("message.paused"));
     }
 
     private void OnCapsLock(bool on)
     {
-        if (Config.Current.ShowCapsLock && !HiddenIn(Status)) _indicator?.ShowText(on ? "大写锁定已开启" : "大写锁定已关闭");
+        if (Config.Current.ShowCapsLock && !HiddenIn(Status)) _indicator?.ShowText(on ? Texts.Get("message.capsOn") : Texts.Get("message.capsOff"));
     }
 
     private bool HiddenIn(EngineStatus? status) => status is not null && Config.Current.App(status.Context.Process)?.HideIndicator == true;
@@ -123,4 +148,7 @@ public partial class App : Application
         _indicator?.Dispose();
         Exit();
     }
+
+    /// <param name="names">Each ends with a null, and the list with another one, which marshalling adds.</param>
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern bool SetProcessPreferredUILanguages(uint flags, string names, out uint count);
 }

@@ -1,6 +1,7 @@
 using CommunityToolkit.WinUI.Controls;
 using InputPilot.Core.Config;
 using InputPilot.Core.Ime;
+using InputPilot.Core.Languages;
 using InputPilot.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -9,11 +10,11 @@ namespace InputPilot.UI;
 
 public sealed partial class AppearancePage : Page
 {
-    private static readonly (IndicatorPosition Position, string Name)[] Positions =
+    private readonly (IndicatorPosition Position, string Name)[] _positions =
     [
-        (IndicatorPosition.Caret, "光标旁"), (IndicatorPosition.Mouse, "鼠标旁"),
-        (IndicatorPosition.WindowTop, "窗口顶部"), (IndicatorPosition.WindowCenter, "窗口中间"), (IndicatorPosition.BottomCenter, "窗口底部"),
-        (IndicatorPosition.ScreenTopRight, "屏幕右上角"), (IndicatorPosition.ScreenBottomRight, "屏幕右下角"), (IndicatorPosition.Off, "不显示"),
+        (IndicatorPosition.Caret, Texts.Get("position.caret")), (IndicatorPosition.Mouse, Texts.Get("position.mouse")),
+        (IndicatorPosition.WindowTop, Texts.Get("position.windowTop")), (IndicatorPosition.WindowCenter, Texts.Get("position.windowCenter")), (IndicatorPosition.BottomCenter, Texts.Get("position.windowBottom")),
+        (IndicatorPosition.ScreenTopRight, Texts.Get("position.screenTopRight")), (IndicatorPosition.ScreenBottomRight, Texts.Get("position.screenBottomRight")), (IndicatorPosition.Off, Texts.Get("position.off")),
     ];
 
     private readonly ConfigStore _config = App.Current.Config;
@@ -26,12 +27,12 @@ public sealed partial class AppearancePage : Page
         InitializeComponent();
         var states = Labels.States;
         _example = states.FirstOrDefault(s => Labels.MethodOf(s) is not null, states.FirstOrDefault(InputState.Chinese));
-        PositionChoice.ItemsSource = Positions.Select(p => p.Name).ToList();
-        SizeChoice.ItemsSource = (string[])["小", "中", "大"];
+        PositionChoice.ItemsSource = _positions.Select(p => p.Name).ToList();
+        SizeChoice.ItemsSource = (string[])[Texts.Get("size.small"), Texts.Get("size.medium"), Texts.Get("size.large")];
         ContentChoice.ItemsSource = Enum.GetValues<IndicatorContent>().Select(c => Labels.Usual(_example, c)).ToList(); // shown by example
-        IconChoice.ItemsSource = (string[])["不显示", "原来的颜色", "和文字同色"];
-        SchemeChoice.ItemsSource = (string[])["彩色", "柔和", "跟随系统深浅色", "浅色", "深色", "自己选"]; // in the order of IndicatorScheme
-        OwnCard.Content = _own = new ColorChoice("所有状态的颜色", _example);
+        IconChoice.ItemsSource = (string[])[Texts.Get("icon.none"), Texts.Get("icon.original"), Texts.Get("icon.tinted")];
+        SchemeChoice.ItemsSource = (string[])[Texts.Get("scheme.colorful"), Texts.Get("scheme.soft"), Texts.Get("scheme.system"), Texts.Get("scheme.light"), Texts.Get("scheme.dark"), Texts.Get("scheme.custom")]; // in the order of IndicatorScheme
+        OwnCard.Content = _own = new ColorChoice(Texts.Get("appearance.allColors"), _example);
         _own.Picked += c => { _config.SetIndicatorCustom(c); App.Current.PreviewIndicator(_example); };
         foreach (var state in states)
         {
@@ -49,7 +50,7 @@ public sealed partial class AppearancePage : Page
     {
         _loading = true;
         var config = _config.Current;
-        PositionChoice.SelectedIndex = Array.FindIndex(Positions, p => p.Position == config.Indicator);
+        PositionChoice.SelectedIndex = Array.FindIndex(_positions, p => p.Position == config.Indicator);
         SizeChoice.SelectedIndex = (int)config.IndicatorSize;
         ContentChoice.SelectedIndex = (int)config.IndicatorContent;
         IconChoice.SelectedIndex = !config.IndicatorIcon ? 0 : config.IndicatorIconTinted ? 2 : 1;
@@ -71,7 +72,7 @@ public sealed partial class AppearancePage : Page
     private void Caps_Toggled(object sender, RoutedEventArgs e) { if (!_loading) _config.Update(c => c with { ShowCapsLock = CapsSwitch.IsOn }); }
     private void Always_Toggled(object sender, RoutedEventArgs e) { if (!_loading) _config.Update(c => c with { IndicatorAlways = AlwaysSwitch.IsOn }); }
 
-    private void Position_Changed(object sender, SelectionChangedEventArgs e) => Change(PositionChoice, (c, i) => c with { Indicator = Positions[i].Position });
+    private void Position_Changed(object sender, SelectionChangedEventArgs e) => Change(PositionChoice, (c, i) => c with { Indicator = _positions[i].Position });
     private void Size_Changed(object sender, SelectionChangedEventArgs e) => Change(SizeChoice, (c, i) => c with { IndicatorSize = (IndicatorSize)i });
     private void Content_Changed(object sender, SelectionChangedEventArgs e) => Change(ContentChoice, (c, i) => c with { IndicatorContent = (IndicatorContent)i });
     private void Icon_Changed(object sender, SelectionChangedEventArgs e) => Change(IconChoice, (c, i) => c with { IndicatorIcon = i > 0, IndicatorIconTinted = i == 2 });

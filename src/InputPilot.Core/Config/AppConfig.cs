@@ -54,6 +54,9 @@ public sealed record TerminalRule(string Program, InputState State, bool Enabled
 public sealed record AppConfig
 {
     public bool Enabled { get; init; } = true;
+
+    /// <summary>The language of the interface, such as "en"; empty follows Windows.</summary>
+    public string Language { get; init; } = "";
     public IReadOnlyList<AppRule> Apps { get; init; } = [];
     public IReadOnlyList<SiteRule> Sites { get; init; } = [];
     public IReadOnlyList<TerminalRule> Terminal { get; init; } = [];

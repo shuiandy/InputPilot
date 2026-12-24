@@ -1,3 +1,4 @@
+using InputPilot.Core.Languages;
 using InputPilot.UI;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
@@ -24,13 +25,8 @@ public sealed partial class MainWindow : Window
         var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
         int width = Math.Min((int)(860 * scale), area.Width), height = Math.Min((int)(640 * scale), area.Height);
         AppWindow.MoveAndResize(new RectInt32(area.X + (area.Width - width) / 2, area.Y + (area.Height - height) / 2, width, height));
-        if (App.Current.Config.Problem is { } problem)
-        {
-            ProblemBar.Message = (problem.Skipped.Count == 0 ? "文件无法读取，已恢复默认设置。"
-                : $"这些项无效，已跳过，其他设置照常使用：{string.Join("、", problem.Skipped.Take(5))}{(problem.Skipped.Count > 5 ? $" 等 {problem.Skipped.Count} 项" : "")}。")
-                + "原文件保存为 config.json.bad。";
-            ProblemBar.IsOpen = true;
-        }
+        ShowLabels();
+        ProblemBar.IsOpen = App.Current.Config.Problem is not null;
         Nav.SelectedItem = Nav.MenuItems[0];
     }
 
@@ -39,6 +35,35 @@ public sealed partial class MainWindow : Window
         if (AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter) presenter.Restore();
         Activate();
         SetForegroundWindow(WinRT.Interop.WindowNative.GetWindowHandle(this));
+    }
+
+    /// <summary>Shows everything in the current language, staying on the same page.</summary>
+    public void ShowLanguage()
+    {
+        ShowLabels();
+        OpenPage();
+    }
+
+    private void ShowLabels()
+    {
+        foreach (NavigationViewItem item in Nav.MenuItems)
+            item.Content = item.Tag switch
+            {
+                "sites" => Texts.Get("sites.title"),
+                "terminal" => Texts.Get("terminal.title"),
+                "appearance" => Texts.Get("appearance.title"),
+                "settings" => Texts.Get("settings.title"),
+                _ => Texts.Get("apps.title"),
+            };
+        if (App.Current.Config.Problem is not { } problem) return;
+        string skipped = Texts.List(problem.Skipped.Take(5));
+        ProblemBar.Title = Texts.Get("problem.title");
+        ProblemBar.Message = problem.Skipped.Count switch
+        {
+            0 => Texts.Get("problem.unreadable"),
+            <= 5 => Texts.Get("problem.skipped", skipped),
+            _ => Texts.Get("problem.skippedMany", skipped, problem.Skipped.Count),
+        };
     }
 
     /// <summary>With content in the title bar, Windows does not recolor the caption buttons for dark mode.</summary>
@@ -52,8 +77,10 @@ public sealed partial class MainWindow : Window
         bar.ButtonPressedBackgroundColor = Color.FromArgb(16, tone, tone, tone);
     }
 
-    private void Nav_SelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args) =>
-        Page.Navigate((args.SelectedItemContainer.Tag as string) switch
+    private void Nav_SelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args) => OpenPage();
+
+    private void OpenPage() =>
+        Page.Navigate((Nav.SelectedItem as NavigationViewItem)?.Tag switch
         {
             "sites" => typeof(SitesPage),
             "terminal" => typeof(TerminalPage),

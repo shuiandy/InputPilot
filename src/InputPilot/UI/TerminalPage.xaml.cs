@@ -1,4 +1,5 @@
 using InputPilot.Core.Config;
+using InputPilot.Core.Languages;
 using InputPilot.Core.Terminal;
 using InputPilot.Services;
 using Microsoft.UI.Xaml;
@@ -28,7 +29,7 @@ public sealed partial class TerminalPage : Page
     {
         var rules = _config.Current.Terminal;
         Rules.ItemsSource = rules.Select(r => new SwitchableRuleItem(r.Program,
-            Shells.Contains(r.Program) ? "命令行，运行没有规则的程序时也生效" : "运行期间生效", r.State, r.Enabled,
+            Shells.Contains(r.Program) ? Texts.Get("terminal.shellDetail") : Texts.Get("terminal.programDetail"), r.State, r.Enabled,
             s => _config.SetTerminalRule(r.Program, s), on => _config.SetTerminalEnabled(r.Program, on))).ToList();
         Empty.Visibility = rules.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -36,7 +37,7 @@ public sealed partial class TerminalPage : Page
     private async void RunningMenu_Opening(object? sender, object e)
     {
         RunningMenu.Items.Clear();
-        RunningMenu.Items.Add(new MenuFlyoutItem { Text = "正在查找…", IsEnabled = false });
+        RunningMenu.Items.Add(new MenuFlyoutItem { Text = Texts.Get("terminal.searching"), IsEnabled = false });
         var known = _config.Current.Terminal.Select(r => r.Program).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var running = (await Task.Run(TerminalReader.Running)).Where(p => !known.Contains(p)).ToList();
         RunningMenu.Items.Clear();
@@ -46,7 +47,7 @@ public sealed partial class TerminalPage : Page
             item.Click += (_, _) => Program.Text = program;
             RunningMenu.Items.Add(item);
         }
-        if (running.Count == 0) RunningMenu.Items.Add(new MenuFlyoutItem { Text = "没有找到其他程序", IsEnabled = false });
+        if (running.Count == 0) RunningMenu.Items.Add(new MenuFlyoutItem { Text = Texts.Get("terminal.noneRunning"), IsEnabled = false });
     }
 
     private void Add_Click(object sender, RoutedEventArgs e) => Add();

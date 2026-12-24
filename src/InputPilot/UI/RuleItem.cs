@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices.WindowsRuntime;
 using InputPilot.Core.Config;
 using InputPilot.Core.Ime;
+using InputPilot.Core.Languages;
 using InputPilot.Services;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media.Imaging;
@@ -39,7 +40,7 @@ public sealed class SwitchableRuleItem(string key, string detail, InputState sta
 {
     private bool _enabled = enabled;
     public bool Enabled { get => _enabled; set { if (value != _enabled) enable(_enabled = value); } }
-    public string SwitchName => "启用 " + Key;
+    public string SwitchName => Texts.Get("common.enableRule", Key);
 }
 
 public sealed class AppRuleItem(AppRule rule, ConfigStore config)

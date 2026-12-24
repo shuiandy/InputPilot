@@ -10,6 +10,7 @@
   <ItemGroup>
     <AssemblyMetadata Include="UpdateFeed" Value="$(InputPilotUpdateFeed)" />
     <EmbeddedResource Include="$(InputPilotUpdateKey)" LogicalName="update-key.pem" Condition="Exists('$(InputPilotUpdateKey)')" />
+    <EmbeddedResource Include="Languages\*.json" LogicalName="Languages.%(Filename)%(Extension)" WithCulture="false" />
     <InternalsVisibleTo Include="InputPilot.Core.Tests" />
     <PackageReference Include="Interop.UIAutomationClient" Version="10.19041.0" />
   </ItemGroup>
