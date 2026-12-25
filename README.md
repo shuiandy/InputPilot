@@ -46,7 +46,7 @@ Windows 上按程序和网站自动切换输入法中英文状态的小工具，
 
 ## 实机测试
 
-单看读回的状态会误判，所以 `tools\ImeProbe` 会真的打字并检查结果。它等电脑空闲 15 秒后才开始，只往自己打开的窗口里输入。
+单看读回的状态会误判，所以 `tools\ImeProbe` 会真的打字并检查结果。它等电脑空闲 15 秒后才开始，只往自己打开的窗口里输入。在沙盒这类较慢的环境里，用环境变量 `IMEPROBE_WAIT`（毫秒）让它晚一点再读结果。
 
     ImeProbe 3                        # 文本框、Chrome、Windows Terminal 各跑 3 轮
     ImeProbe features win32           # 英文标点和快捷键；也可以是 chrome 或 terminal
@@ -55,13 +55,15 @@ Windows 上按程序和网站自动切换输入法中英文状态的小工具，
     ImeProbe features fast            # 极快连打 60 次，标点顺序不能错
     ImeProbe features focus           # 切到窗口后焦点马上又变，状态提示也要显示
     ImeProbe features firefox         # Firefox 里的英文标点
+    ImeProbe features chromefast      # 浏览器里两个词之间的标点，统计丢失和错位
     ImeProbe cold                     # 刚启动的程序里第一次切换后立刻打字
+    ImeProbe states                   # 从各种状态切到中文和英文，包括手动按过 Shift 和从英文键盘回来
     ImeProbe terminal panes           # 终端规则；single 测启动和退出程序
     ImeProbe claude <目录> [ask]      # 真正的 Claude Code 会话，目录要已被它信任；加 ask 会发两句短消息，测回答期间的状态
     ImeProbe wechat                   # 已登录的微信，只在搜索框里打字，不按回车
     ImeProbe engine 3                 # 引擎端到端：切窗口、切标签页、地址栏、手动切换
     ImeProbe engine <浏览器 exe> 3    # 换一个浏览器
-    ImeProbe features chrome pinyin   # 改用微软拼音测，它和另一个中文输入法都要启用；数字、cold、claude、features terminal 也能加
+    ImeProbe features chrome pinyin   # 改用微软拼音测，它和另一个中文输入法都要启用；其他项目也能加，还可以是 wetype、sogou 或 weasel
     pwsh tools\ui-check.ps1 -Exe <InputPilot.exe> -Out <目录>   # 界面和托盘
     pwsh tools\language-check.ps1 -Exe <InputPilot.exe> -Out <目录>   # 切换界面语言，每页截图
     pwsh tools\probe-all.ps1 -BuildRoot <编译目录>            # 依次跑全部，电脑空闲时才跑，期间暂停正在运行的实例
@@ -84,7 +86,11 @@ Windows 上按程序和网站自动切换输入法中英文状态的小工具，
 |---|---|
 | 微信输入法 | 开关状态为关；转换模式没有意义 |
 | 微软拼音 | 转换模式为 0，开关状态保持开；只去掉 NATIVE 位会自己变回中文 |
+| 搜狗 | 开关状态为关；和微信输入法一样，从英文键盘切回来后转换模式不可信 |
+| 小狼毫（Rime） | 转换模式没有 NATIVE 位；开关状态每变一次，它就在中英文之间切换一次，开和关本身没有意义 |
 | 其他 | 按开关状态处理，未实测 |
+
+小狼毫每次被切换过来都重新从中文开始，但第一次按键之前报告的还是以前的状态。所以 `ImeController.Settle` 会在它刚切过来时连切两次，让报告变准，状态不变。它有一个改变开关状态含义的设置（注册表 `HKCU\Software\Rime\weasel` 的 `ToggleImeOnOpenClose`），设为 `yes` 时按"其他"处理，这种情况没有实测。
 
 `InputMethods.cs` 负责列出输入法、判断正在用哪个、切到指定的一个。实测得到的两点：
 
@@ -98,6 +104,8 @@ Windows 上按程序和网站自动切换输入法中英文状态的小工具，
 - 打拼音时直接送标点会丢掉拼音，所以先送空格上屏。
 - 输入法异步上屏，要等候选窗口消失再送标点；这段时间按的键先排队，再按原顺序放出。
 - 按键被拦下后，Chrome 和终端里的输入法会把松开 Shift 当成单按 Shift 而切到英文，所以先送一个 F24。
+- 搜狗和小狼毫有自己的候选窗口，按窗口类名识别。小狼毫切换中英文后也用这个窗口显示约一秒的提示，所以打过字母才算在打拼音。
+- 小狼毫在 Edge 里，标点后面紧跟着字母时标点会消失（20 次里 19 次），所以送出标点后停 60 毫秒再放出排队的按键。
 - 微软拼音把 Shift + 空格当成全角切换，送空格上屏时要先临时松开 Shift。它的候选窗口由系统显示，按窗口层级识别。
 
 ## 单按修饰键的实现
@@ -125,6 +133,6 @@ Windows 上按程序和网站自动切换输入法中英文状态的小工具，
 - 刚启动的程序里，从微信输入法第一次切到微软拼音后，30 毫秒内按的键会变成字母。正常打字碰不到。
 - 微信里开英文标点时，出现过 1 次标点前多出看不见的字符（共 52 次），原因还不清楚。
 - 用方向键或翻页键选过候选后，紧接着的那个标点交给输入法处理，会是中文标点。
-- 只在微信输入法 3.0.4、微软拼音和英文键盘上实测过，浏览器测过 Chrome 和 Firefox；中英文以外的键盘只有单元测试。
+- 只在微信输入法 3.0.4、微软拼音、搜狗 16.11、小狼毫 0.18.0 和英文键盘上实测过，浏览器测过 Chrome 和 Firefox；搜狗和小狼毫只在 Windows 沙盒里测过文本框和 Edge，没测 Windows Terminal；中英文以外的键盘只有单元测试。
 - 同一语言的多个键盘布局（如美式和 Dvorak）不能分别指定，多个输入法可以。
 - F1 到 F12 是功能键还是媒体键由键盘固件决定，程序改不了，所以没有做这个切换。
