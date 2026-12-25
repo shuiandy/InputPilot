@@ -1,0 +1,173 @@
+﻿; Builds the setup program from an already built release: ISCC /DAppVersion=<version> /DSource=<folder> /O<folder> setup.iss
+; release.ps1 does this. Saved as UTF-8 with BOM because of the Chinese texts.
+#ifndef AppVersion
+  #error Pass /DAppVersion=<version>
+#endif
+#ifndef Source
+  #error Pass /DSource=<folder with InputPilot.exe>
+#endif
+; The program updates itself by replacing this whole folder (UpdateInstall.cs), so the folder is fixed and the uninstaller lives next to it.
+#define Target "{localappdata}\Programs\InputPilot"
+#define Data "{localappdata}\InputPilot"
+
+[Setup]
+; UpdateInstall.cs keeps the version of this entry in "Installed apps" current, so the id must not change.
+AppId=InputPilot
+AppName=InputPilot
+AppVersion={#AppVersion}
+AppPublisher=shuiandy
+AppPublisherURL=https://github.com/shuiandy/InputPilot
+VersionInfoVersion={#AppVersion}
+OutputBaseFilename=InputPilot-Setup-{#AppVersion}
+SetupArchitecture=x64
+MinVersion=10.0.19041
+PrivilegesRequired=lowest
+CreateAppDir=no
+UninstallFilesDir={#Target}.setup
+UninstallDisplayName=InputPilot
+UninstallDisplayIcon={#Target}\InputPilot.exe
+SetupIconFile=..\src\InputPilot\Assets\inputpilot.ico
+WizardStyle=modern dynamic
+DisableProgramGroupPage=yes
+DisableReadyPage=yes
+UsePreviousTasks=no
+; Stop() below closes the program, which has no window that Windows could close.
+CloseApplications=no
+Compression=lzma2/max
+SolidCompression=yes
+
+[Languages]
+Name: "en"; MessagesFile: "compiler:Default.isl"
+Name: "zh"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
+
+[CustomMessages]
+en.DeleteData=Also delete the settings and logs of InputPilot?
+zh.DeleteData=同时删除 InputPilot 的设置和日志吗？
+en.InUse=Files of InputPilot are in use. Close the programs that use them and try again.%n%n%1
+zh.InUse=InputPilot 的文件正在使用中。请关闭占用它们的程序，然后重试。%n%n%1
+
+[Tasks]
+; Later this belongs to the switch in the settings, so an update must not touch it.
+Name: "startup"; Description: "{cm:AutoStartProgram,InputPilot}"; Check: FirstInstall
+
+[Files]
+Source: "{#Source}\*"; DestDir: "{#Target}"; Flags: recursesubdirs createallsubdirs ignoreversion
+
+[Icons]
+; A program keeps its working folder open, so it must not be the one that gets replaced.
+Name: "{autoprograms}\InputPilot"; Filename: "{#Target}\InputPilot.exe"; WorkingDir: "{%USERPROFILE}"
+
+[Registry]
+; The same value as in Startup.cs.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "InputPilot"; ValueData: """{#Target}\InputPilot.exe"" --minimized"; Tasks: startup
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "InputPilot"; Flags: dontcreatekey uninsdeletevalue
+
+[Run]
+Filename: "{#Target}\InputPilot.exe"; Description: "{cm:LaunchProgram,InputPilot}"; WorkingDir: "{%USERPROFILE}"; Flags: nowait postinstall
+
+[UninstallDelete]
+; Files that came with later updates are not in the uninstall log.
+Type: filesandordirs; Name: "{#Target}"
+Type: filesandordirs; Name: "{#Target}.new"
+Type: filesandordirs; Name: "{#Target}.old"
+
+[Code]
+function OpenEvent(Access: DWORD; Inherit: BOOL; Name: String): THandle; external 'OpenEventW@kernel32.dll stdcall';
+function SetEvent(Event: THandle): BOOL; external 'SetEvent@kernel32.dll stdcall';
+function CloseHandle(Handle: THandle): BOOL; external 'CloseHandle@kernel32.dll stdcall';
+
+var
+  First, Moved, Installed: Boolean;
+
+function Target: String;
+begin
+  Result := ExpandConstant('{#Target}');
+end;
+
+function FirstInstall: Boolean;
+begin
+  Result := First;
+end;
+
+function Running: Boolean;
+begin
+  Result := CheckForMutexes('InputPilot.Instance');
+end;
+
+{ Asks the program to exit. Versions before 0.7.1 do not listen, the user has to close those. }
+function Stop: Boolean;
+var
+  Event: THandle;
+  I: Integer;
+begin
+  Event := OpenEvent(2, False, 'InputPilot.Exit');
+  if Event <> 0 then begin
+    SetEvent(Event);
+    CloseHandle(Event);
+    for I := 1 to 100 do
+      if Running then Sleep(100);
+  end;
+  Result := not Running;
+end;
+
+{ Windows may hold on to the files for a moment after the program ended. }
+function Move(Source, Dest: String): Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := 1 to 50 do begin
+    Result := RenameFile(Source, Dest);
+    if Result then Break;
+    Sleep(100);
+  end;
+end;
+
+function InitializeSetup: Boolean;
+begin
+  First := not FileExists(Target + '\InputPilot.exe');
+  Result := True;
+end;
+
+{ Sets the installed version aside, so nothing of it is left over and it can come back when the installation fails. }
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '';
+  if not Stop then
+    Result := FmtMessage(SetupMessage(msgSetupAppRunningError), ['InputPilot'])
+  else if DirExists(Target) then begin
+    DelTree(Target + '.old', True, True, True);
+    Moved := Move(Target, Target + '.old');
+    if not Moved then Result := FmtMessage(CustomMessage('InUse'), [Target]);
+  end;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then begin
+    Installed := True;
+    DelTree(Target + '.old', True, True, True);
+  end;
+end;
+
+procedure DeinitializeSetup;
+begin
+  if Moved and not Installed then begin
+    DelTree(Target, True, True, True);
+    Move(Target + '.old', Target);
+  end;
+end;
+
+function InitializeUninstall: Boolean;
+begin
+  Result := True;
+  while Result and not Stop do
+    Result := SuppressibleMsgBox(FmtMessage(SetupMessage(msgUninstallAppRunningError), ['InputPilot']), mbError, MB_OKCANCEL, IDCANCEL) = IDOK;
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if (CurUninstallStep = usPostUninstall) and DirExists(ExpandConstant('{#Data}')) then
+    if SuppressibleMsgBox(CustomMessage('DeleteData'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES then
+      DelTree(ExpandConstant('{#Data}'), True, True, True);
+end;

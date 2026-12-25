@@ -29,14 +29,13 @@ English in your editor, Chinese in your chat window, without pressing Shift to f
 
 Requires 64-bit Windows 10 version 2004 or later. Administrator rights are not needed.
 
-1. Download `InputPilot-<version>.zip` from [Releases](https://github.com/shuiandy/InputPilot/releases/latest) and unpack it into a new folder.
-2. Open a terminal in that folder and run `.\InputPilot.exe --install`. This installs it to `%LOCALAPPDATA%\Programs\InputPilot` and starts it. You can then delete the unpacked folder.
+Download `InputPilot-Setup-<version>.exe` from [Releases](https://github.com/shuiandy/InputPilot/releases/latest) and run it. The zip and `update.json` on the same page are for automatic updates, you do not need them.
 
 The program has no code signing certificate, so Windows may say "Windows protected your PC". Click "More info", then "Run anyway".
 
 After that it updates itself: it downloads new versions in the background, checks their signature, and installs them while the PC is idle. If a new version does not start, the previous one is put back. You can turn this off in the settings.
 
-**Uninstall**: turn off "Start with Windows" in the settings, exit from the tray icon, then delete `%LOCALAPPDATA%\Programs\InputPilot` and `%LOCALAPPDATA%\InputPilot` (settings and log).
+**Uninstall**: uninstall InputPilot under "Installed apps" in the Windows settings. It asks whether to delete your settings and logs too.
 
 ## Supported input methods
 

@@ -26,9 +26,14 @@
     pwsh tools\release.ps1            # 只打包签名，不发布，用来检查
     pwsh tools\release.ps1 -Publish   # 打包签名并发布到 GitHub Releases
 
-版本号取自 `InputPilot.csproj`，发布前先改好并合并到 `main`。发布的包自带 .NET 和 Windows App SDK，不需要另外安装。安装和更新都由 `InputPilot.exe --install` 完成。
+版本号取自 `InputPilot.csproj`，发布前先改好并合并到 `main`。发布的包自带 .NET 和 Windows App SDK，不需要另外安装。打包还需要 [Inno Setup 7](https://jrsoftware.org/isdl.php)：`winget install -e --id JRSoftware.InnoSetup.7`。
 
-- 每个版本有三个文件：`InputPilot-<版本>.zip`、写着版本号和 SHA-256 的 `update.json`、它的签名 `update.json.sig`。程序先用内置公钥核对签名，再核对大小和哈希，都对才解压。版本号也在签名里，旧包不能冒充新版本。
+- `InputPilot-Setup-<版本>.exe` 给用户第一次安装，也能盖在旧版本上装，脚本是 `tools\setup.iss`。它装到固定的目录，因为自动更新会整个替换这个目录；卸载程序因此放在旁边的 `InputPilot.setup`。
+- 安装和卸载前通过事件 `InputPilot.Exit` 让正在运行的程序退出。更早的版本不认识这个事件，会提示用户自己退出。
+- "已安装的应用"里显示的版本号由程序启动时更新，见 `UpdateInstall.ReportStarted`。
+- 自动更新不用安装包，由 zip 里的 `InputPilot.exe --install` 完成，也可以解压后手动运行。
+
+- 自动更新用三个文件：`InputPilot-<版本>.zip`、写着版本号和 SHA-256 的 `update.json`、它的签名 `update.json.sig`。程序先用内置公钥核对签名，再核对大小和哈希，都对才解压。版本号也在签名里，旧包不能冒充新版本。
 - 私钥在维护者电脑的 Windows 密钥库里，不能导出。丢了就换新密钥，已安装的版本要手动装一次。
 - 安装由新版本自己完成：等旧版本退出，换掉安装目录，启动后确认正常。60 秒内没有正常启动就换回旧版本，这个版本不再自动重试。见 `UpdateInstall.cs`。
 
@@ -62,7 +67,8 @@
 
 1. 复制 `en.json`，改名为新的语言代码，如 `ja.json` 或 `zh-Hant.json`。
 2. 翻译每一行的值，保留 `{0}` 这样的占位符；`language.name` 写这种语言自己的名称。
-3. 编译。新语言会自动出现在"设置"页，不用改代码。
+3. 在 `tools\setup.iss` 的 `[Languages]` 和 `[CustomMessages]` 里各加上这种语言。
+4. 编译。新语言会自动出现在"设置"页，不用改代码。
 
 单元测试会检查各语言的条目和占位符是否一致、界面用到的文字是否都有，以及代码里有没有直接写中文。
 
