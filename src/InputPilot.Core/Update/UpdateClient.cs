@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Reflection;
@@ -7,11 +6,10 @@ using System.Text.Json;
 namespace InputPilot.Core.Update;
 
 /// <summary>Reads the latest GitHub release and downloads its package.</summary>
-/// <param name="token">Asked only when the release cannot be seen without signing in, as with a private repository.</param>
-public sealed class UpdateClient(HttpClient http, Uri feed, string publicKeyPem, Func<Task<string?>> token)
+/// <param name="limit">How long everything may take together. The timeout of HttpClient ends with the headers, so a stalled download needs its own.</param>
+public sealed class UpdateClient(HttpClient http, Uri feed, string publicKeyPem, TimeSpan limit)
 {
     private const int MaxSmallFile = 1 << 20;
-    private string? _token;
 
     /// <summary>Both are fixed when the program is built, so nothing on the PC can point it at another source.</summary>
     public static string? PublicKey { get; } = ReadKey();
@@ -19,14 +17,16 @@ public sealed class UpdateClient(HttpClient http, Uri feed, string publicKeyPem,
 
     public static HttpClient CreateHttp()
     {
-        var http = new HttpClient { Timeout = TimeSpan.FromMinutes(15) };
+        var http = new HttpClient();
         http.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("InputPilot", null));
         return http;
     }
 
     /// <summary>Downloads, checks and unpacks a version newer than <paramref name="current"/>. Null when there is none.</summary>
-    public async Task<Version?> DownloadAsync(Version current, string folder, Action<Version>? found = null, CancellationToken cancel = default)
+    public async Task<Version?> DownloadAsync(Version current, string folder, Action<Version>? found = null)
     {
+        using var timer = new CancellationTokenSource(limit);
+        var cancel = timer.Token;
         Dictionary<string, Uri> assets;
         using (var response = await FindReleaseAsync(cancel))
         {
@@ -68,26 +68,16 @@ public sealed class UpdateClient(HttpClient http, Uri feed, string publicKeyPem,
     private async Task<HttpResponseMessage?> FindReleaseAsync(CancellationToken cancel)
     {
         var response = await SendAsync(feed, cancel);
-        if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Unauthorized)
-        {
-            // GitHub answers "not found" both for a private repository and for one without releases.
-            _token = await token() ?? throw new UpdateAccessException();
-            response.Dispose();
-            response = await SendAsync(feed, cancel);
-            if (response.StatusCode == HttpStatusCode.NotFound) { response.Dispose(); return null; }
-        }
-        if (response.StatusCode == HttpStatusCode.Unauthorized) { response.Dispose(); throw new UpdateAccessException(); }
+        if (response.StatusCode == HttpStatusCode.NotFound) { response.Dispose(); return null; }
         response.EnsureSuccessStatusCode();
         return response;
     }
 
     private Task<HttpResponseMessage> SendAsync(Uri url, CancellationToken cancel)
     {
-        // The token goes to the host of the feed only. HttpClient itself drops it when GitHub redirects to its storage.
         if (url.Scheme != feed.Scheme || url.Authority != feed.Authority) throw new InvalidDataException("The release points to another server.");
         var request = new HttpRequestMessage(HttpMethod.Get, url);
         request.Headers.Accept.ParseAdd(url == feed ? "application/vnd.github+json" : "application/octet-stream");
-        if (_token is not null) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _token);
         return http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancel);
     }
 
@@ -110,35 +100,9 @@ public sealed class UpdateClient(HttpClient http, Uri feed, string publicKeyPem,
         }
     }
 
-    /// <summary>The sign-in of GitHub CLI, if it is installed. It is not stored anywhere.</summary>
-    public static async Task<string?> GitHubCliToken()
-    {
-        try
-        {
-            using var gh = Process.Start(new ProcessStartInfo("gh", ["auth", "token", "--hostname", "github.com"])
-            {
-                RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true, WorkingDirectory = Path.GetTempPath(),
-            })!;
-            gh.ErrorDataReceived += (_, _) => { };
-            gh.BeginErrorReadLine();
-            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-            try
-            {
-                string text = (await gh.StandardOutput.ReadToEndAsync(limit.Token)).Trim();
-                await gh.WaitForExitAsync(limit.Token);
-                return gh.ExitCode == 0 && text.Length > 0 ? text : null;
-            }
-            catch (OperationCanceledException) { gh.Kill(true); return null; }
-        }
-        catch (System.ComponentModel.Win32Exception) { return null; } // not installed
-    }
-
     private static string? ReadKey()
     {
         using var stream = typeof(UpdateClient).Assembly.GetManifestResourceStream("update-key.pem");
         return stream is null ? null : new StreamReader(stream).ReadToEnd();
     }
 }
-
-/// <summary>The releases are private and there is no GitHub sign-in that can read them.</summary>
-public sealed class UpdateAccessException() : Exception("The releases cannot be read without signing in to GitHub.");

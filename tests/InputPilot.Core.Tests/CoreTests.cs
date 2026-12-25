@@ -51,7 +51,7 @@ public class ImeSnapshotTests
 public class SiteMatcherTests
 {
     [Theory]
-    [InlineData("github.com/shuiandy", "github.com/shuiandy")]
+    [InlineData("github.com/someone", "github.com/someone")]
     [InlineData("https://GitHub.com/", "github.com")]
     [InlineData("http://localhost:3000/a", "localhost/a")]
     [InlineData("how to cook rice", null)]

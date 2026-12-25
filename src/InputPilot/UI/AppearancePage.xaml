@@ -17,30 +17,29 @@
             <controls:SettingsCard x:Name="SchemeCard" Header="{local:Text Key=appearance.scheme}">
                 <ComboBox x:Name="SchemeChoice" MinWidth="140" SelectionChanged="Scheme_Changed" AutomationProperties.Name="{local:Text Key=appearance.schemeName}"/>
             </controls:SettingsCard>
-            <controls:SettingsCard x:Name="OwnCard" Header="{local:Text Key=appearance.own}" Description="{local:Text Key=appearance.ownDetail}" ContentAlignment="Vertical" HorizontalContentAlignment="Left"/>
+            <controls:SettingsCard x:Name="OwnCard" Header="{local:Text Key=appearance.own}" ContentAlignment="Vertical" HorizontalContentAlignment="Left"/>
 
             <TextBlock Text="{local:Text Key=appearance.display}" Style="{StaticResource SectionTextStyle}"/>
             <controls:SettingsCard x:Name="ContentCard" Header="{local:Text Key=appearance.content}">
                 <ComboBox x:Name="ContentChoice" MinWidth="140" SelectionChanged="Content_Changed" AutomationProperties.Name="{local:Text Key=appearance.contentName}"/>
             </controls:SettingsCard>
-            <controls:SettingsCard x:Name="IconCard" Header="{local:Text Key=appearance.icon}" Description="{local:Text Key=appearance.iconDetail}">
+            <controls:SettingsCard x:Name="IconCard" Header="{local:Text Key=appearance.icon}">
                 <ComboBox x:Name="IconChoice" MinWidth="140" SelectionChanged="Icon_Changed" AutomationProperties.Name="{local:Text Key=appearance.iconName}"/>
             </controls:SettingsCard>
-            <controls:SettingsCard Header="{local:Text Key=appearance.position}" Description="{local:Text Key=appearance.positionDetail}">
+            <controls:SettingsCard Header="{local:Text Key=appearance.position}">
                 <ComboBox x:Name="PositionChoice" MinWidth="140" SelectionChanged="Position_Changed" AutomationProperties.Name="{local:Text Key=appearance.positionName}"/>
             </controls:SettingsCard>
             <controls:SettingsCard x:Name="SizeCard" Header="{local:Text Key=appearance.size}">
                 <ComboBox x:Name="SizeChoice" MinWidth="140" SelectionChanged="Size_Changed" AutomationProperties.Name="{local:Text Key=appearance.sizeName}"/>
             </controls:SettingsCard>
-            <controls:SettingsCard x:Name="AlwaysCard" Header="{local:Text Key=appearance.always}" Description="{local:Text Key=appearance.alwaysDetail}">
+            <controls:SettingsCard x:Name="AlwaysCard" Header="{local:Text Key=appearance.always}">
                 <ToggleSwitch x:Name="AlwaysSwitch" OnContent="{local:Text Key=common.on}" OffContent="{local:Text Key=common.off}" Toggled="Always_Toggled" AutomationProperties.Name="{local:Text Key=appearance.alwaysName}"/>
             </controls:SettingsCard>
-            <controls:SettingsCard x:Name="CapsCard" Header="{local:Text Key=appearance.caps}" Description="{local:Text Key=appearance.capsDetail}">
+            <controls:SettingsCard x:Name="CapsCard" Header="{local:Text Key=appearance.caps}">
                 <ToggleSwitch x:Name="CapsSwitch" OnContent="{local:Text Key=common.on}" OffContent="{local:Text Key=common.off}" Toggled="Caps_Toggled" AutomationProperties.Name="{local:Text Key=appearance.caps}"/>
             </controls:SettingsCard>
 
             <TextBlock Text="{local:Text Key=appearance.each}" Style="{StaticResource SectionTextStyle}"/>
-            <TextBlock Text="{local:Text Key=appearance.eachDetail}" Margin="1,0,0,4" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
             <StackPanel x:Name="Looks" Spacing="4"/>
         </StackPanel>
     </ScrollViewer>

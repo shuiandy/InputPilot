@@ -1,7 +1,7 @@
 <Project>
-  <!-- Build outside the repo, one folder per checkout and per project. Override with /p:InputPilotBuildRoot=<dir>\ -->
+  <!-- One folder per project. To build somewhere else, set the environment variable InputPilotBuildRoot or pass -p:InputPilotBuildRoot=<dir>\ -->
   <PropertyGroup>
-    <InputPilotBuildRoot Condition="'$(InputPilotBuildRoot)' == ''">$(USERPROFILE)\ClaudeOutputs-local\build\$([System.IO.Path]::GetFileName($(MSBuildThisFileDirectory.TrimEnd('\'))))\</InputPilotBuildRoot>
+    <InputPilotBuildRoot Condition="'$(InputPilotBuildRoot)' == ''">$(MSBuildThisFileDirectory)artifacts\</InputPilotBuildRoot>
     <BaseOutputPath>$(InputPilotBuildRoot)$(MSBuildProjectName)\bin\</BaseOutputPath>
     <BaseIntermediateOutputPath>$(InputPilotBuildRoot)$(MSBuildProjectName)\obj\</BaseIntermediateOutputPath>
     <Nullable>enable</Nullable>

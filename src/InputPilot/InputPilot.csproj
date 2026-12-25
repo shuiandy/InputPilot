@@ -5,7 +5,7 @@
     <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
     <RootNamespace>InputPilot</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <ApplicationIcon>Assets\inputpilot-fluent.ico</ApplicationIcon>
+    <ApplicationIcon>Assets\inputpilot.ico</ApplicationIcon>
     <Platforms>x64</Platforms>
     <Platform>x64</Platform>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
@@ -13,12 +13,12 @@
     <UseWinUI>true</UseWinUI>
     <WindowsPackageType>None</WindowsPackageType>
     <EnableMsixTooling>true</EnableMsixTooling>
-    <Version>0.7.0</Version>
+    <Version>0.7.1</Version>
     <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
-    <Content Remove="Assets\inputpilot.ico" />
-    <Content Update="$(ApplicationIcon)" Link="Assets\inputpilot.ico" CopyToOutputDirectory="PreserveNewest" />
+    <Content Update="$(ApplicationIcon)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\LICENSE;..\..\THIRD-PARTY-NOTICES.md" CopyToOutputDirectory="PreserveNewest" />
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.0" />
     <PackageReference Include="CommunityToolkit.WinUI.Controls.SettingsControls" Version="8.2.250402" />
     <PackageReference Include="System.Drawing.Common" Version="9.0.1" />

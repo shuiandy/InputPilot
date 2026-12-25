@@ -32,15 +32,17 @@ public sealed class AddressBarReader
         {
             try
             {
-                if (!_bars.TryGetValue(window, out var entry))
+                bool known = _bars.TryGetValue(window, out var entry);
+                if (!known)
                 {
                     if (FindBar(window) is not { } found) return default;
                     if (_bars.Count > 32) _bars.Clear();
                     entry = (found, null);
                 }
-                // While the bar has focus its text is whatever is being typed, so keep the last real location.
+                // While the bar has focus its text is whatever is being typed, so keep the last location,
+                // also when there was none, as on a new tab.
                 bool focused = entry.Bar.CurrentHasKeyboardFocus != 0;
-                string? site = focused && entry.Site is not null ? entry.Site : SiteMatcher.Normalize(Value(entry.Bar), query: true);
+                string? site = focused && known ? entry.Site : SiteMatcher.Normalize(Value(entry.Bar), query: true);
                 _bars[window] = (entry.Bar, site);
                 return new BrowserLocation(site, focused);
             }
