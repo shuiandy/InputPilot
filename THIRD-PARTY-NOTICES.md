@@ -9,6 +9,8 @@ Release packages of InputPilot contain the following components.
 | [Interop.UIAutomationClient](https://github.com/Roemer/UIAutomation-Interop) | MIT, Copyright (c) 2019 Roman |
 | [Windows App SDK](https://github.com/microsoft/WindowsAppSDK) | [Microsoft Software License Terms](https://www.nuget.org/packages/Microsoft.WindowsAppSDK/2.7.0/License) |
 
+The setup program is made with [Inno Setup](https://jrsoftware.org/isinfo.php), Copyright (C) 1997-2026 Jordan Russell, portions Copyright (C) 2000-2026 Martijn Laan ([license](https://jrsoftware.org/files/is/license.txt)).
+
 ## MIT License
 
 Permission is hereby granted, free of charge, to any person obtaining a copy

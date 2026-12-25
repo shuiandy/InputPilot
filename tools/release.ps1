@@ -1,6 +1,6 @@
 # Packs and signs a release. Only -Publish puts it on GitHub. ASCII only.
 # -KeyName, -Feed, -PublicKey and -Version are for testing an update without the real key and repository.
-param([switch]$NewKey, [switch]$Publish, [string]$Out, [string]$KeyName = 'InputPilot update signing', [string]$Feed, [string]$PublicKey, [string]$Version)
+param([switch]$NewKey, [switch]$Publish, [string]$Out, [string]$KeyName = 'InputPilot update signing', [string]$Feed, [string]$PublicKey, [string]$Version, [string]$Iscc)
 $ErrorActionPreference = 'Stop'
 $repo = 'shuiandy/InputPilot'
 $root = (Resolve-Path "$PSScriptRoot\..").Path
@@ -29,6 +29,11 @@ if ($Publish) {
   if ($LASTEXITCODE -ne 0) { throw 'Tests failed.' }
 }
 
+if (-not $Iscc) {
+  $Iscc = "$env:LOCALAPPDATA\Programs", $env:ProgramFiles, ${env:ProgramFiles(x86)} | ForEach-Object { "$_\Inno Setup 7\ISCC.exe" } | Where-Object { Test-Path $_ } | Select-Object -First 1
+  if (-not $Iscc) { throw 'Inno Setup 7 is needed for the setup program: winget install -e --id JRSoftware.InnoSetup.7' }
+}
+
 $options = @('-c', 'Release', '-p:SelfContained=true', '-p:WindowsAppSDKSelfContained=true', "-p:InputPilotUpdateKey=$PublicKey")
 if ($Feed) { $options += "-p:InputPilotUpdateFeed=$Feed" }
 if ($Version) { $options += "-p:Version=$Version" }
@@ -54,7 +59,12 @@ $bytes = [Text.UTF8Encoding]::new($false).GetBytes($json)
 [IO.File]::WriteAllBytes("$manifest.sig", $signer.SignData($bytes, [Security.Cryptography.HashAlgorithmName]::SHA256))
 "Packed $zip ($([int]((Get-Item $zip).Length / 1MB)) MB)"
 
+& $Iscc /Qp "/DAppVersion=$Version" "/DSource=$($exe[0].DirectoryName)" "/O$Out" (Join-Path $PSScriptRoot 'setup.iss')
+if ($LASTEXITCODE -ne 0) { throw 'Building the setup program failed.' }
+$setup = Join-Path $Out "InputPilot-Setup-$Version.exe"
+"Packed $setup ($([int]((Get-Item $setup).Length / 1MB)) MB)"
+
 if ($Publish) {
-  gh release create "v$Version" $zip $manifest "$manifest.sig" --repo $repo --target (git -C $root rev-parse HEAD) --title "InputPilot $Version" --generate-notes
+  gh release create "v$Version" $setup $zip $manifest "$manifest.sig" --repo $repo --target (git -C $root rev-parse HEAD) --title "InputPilot $Version" --generate-notes
   if ($LASTEXITCODE -ne 0) { throw 'Publishing failed.' }
 }

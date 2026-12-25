@@ -29,14 +29,13 @@ Windows 上按程序、网站和终端里的程序自动切换输入法中英文
 
 需要 64 位的 Windows 10 2004 或更新版本，不需要管理员权限。
 
-1. 在 [Releases](https://github.com/shuiandy/InputPilot/releases/latest) 下载 `InputPilot-<版本>.zip` 并解压到一个新文件夹。
-2. 在这个文件夹里打开终端，运行 `.\InputPilot.exe --install`。它会装到 `%LOCALAPPDATA%\Programs\InputPilot` 并启动，解压出来的文件夹之后可以删除。
+在 [Releases](https://github.com/shuiandy/InputPilot/releases/latest) 下载 `InputPilot-Setup-<版本>.exe` 并运行。同一页的 zip 和 `update.json` 是给自动更新用的，不用下载。
 
 程序没有购买代码签名证书，Windows 可能提示"Windows 已保护你的电脑"，点"更多信息"再点"仍要运行"。
 
 之后会自动更新：在后台下载，核对签名后等电脑空闲时安装，新版本启动失败会换回旧版本。可以在设置里关掉。
 
-**卸载**：在设置里关掉"开机时启动"，从托盘图标退出，再删除 `%LOCALAPPDATA%\Programs\InputPilot` 和 `%LOCALAPPDATA%\InputPilot`（设置和日志）。
+**卸载**：在 Windows 设置的"已安装的应用"里卸载 InputPilot，会问你要不要同时删除设置和日志。
 
 ## 支持的输入法
 

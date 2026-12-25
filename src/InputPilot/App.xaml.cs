@@ -16,7 +16,7 @@ public partial class App : Application
 {
     private static readonly CultureInfo Windows = CultureInfo.CurrentUICulture; // before it is changed below
     private static Mutex? _instance;
-    private EventWaitHandle? _showRequest;
+    private EventWaitHandle? _showRequest, _exitRequest;
     private DispatcherQueue _ui = null!;
     private SwitchEngine? _engine;
     private Indicator? _indicator;
@@ -51,6 +51,7 @@ public partial class App : Application
             Environment.Exit(0);
         }
 
+        _exitRequest = new EventWaitHandle(false, EventResetMode.AutoReset, "InputPilot.Exit" + UpdateInstall.Scope); // set by setup.iss
         DispatcherShutdownMode = DispatcherShutdownMode.OnExplicitShutdown;
         _ui = DispatcherQueue.GetForCurrentThread();
         Config = new ConfigStore(ConfigStore.DefaultDirectory);
@@ -80,6 +81,7 @@ public partial class App : Application
         // The window says what is wrong with the settings, so open it even when starting with Windows.
         if (Config.Problem is not null || !Environment.GetCommandLineArgs().Contains("--minimized")) ShowWindow();
         UpdateInstall.ReportStarted();
+        new Thread(() => { _exitRequest.WaitOne(); _ui.TryEnqueue(Quit); }) { IsBackground = true }.Start();
     }
 
     private void OnConfig()

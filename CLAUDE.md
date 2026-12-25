@@ -7,7 +7,7 @@ Windows 上按程序、网站和终端里的程序自动切换输入法状态。
 - `src/InputPilot.Core`：全部逻辑，不含界面。`Ime` 读写输入法状态，`Input` 键盘钩子、快捷键和英文标点，`Browser` 网址，`Terminal` 终端分屏，`Engine` 决定何时切换，`Config` 设置，`Update` 下载、校验和替换程序，`Languages` 界面文字。
 - `src/InputPilot`：WinUI 界面、托盘和状态提示。
 - `tests/InputPilot.Core.Tests`：单元测试。
-- `tools/ImeProbe`、`tools/*.ps1`：实机测试和重启脚本。
+- `tools/ImeProbe`、`tools/*.ps1`：实机测试和重启脚本。`tools/setup.iss` 是安装包。
 
 ## 在哪里能做什么
 
