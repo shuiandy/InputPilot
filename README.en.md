@@ -23,11 +23,12 @@ English in your editor, Chinese in your chat window, without pressing Shift to f
 - **English punctuation**: turn it on per app to type English punctuation while in Chinese mode.
 - **Shortcuts**: switch to a state, cycle through states, pause or resume. Use a key combination, or tap or double-tap left or right Ctrl, Shift or Alt.
 - **Indicator**: briefly shows the current state next to the text cursor. Position, size, text and colors can be changed.
+- **Administrator mode**: optional and off by default. When it is on, rules also work in windows that run as administrator.
 - **More**: several input methods of one language can be chosen separately, rules and settings can be exported and imported, and the interface comes in Simplified Chinese and English.
 
 ## Install
 
-Requires 64-bit Windows 10 version 2004 or later. Administrator rights are not needed.
+Requires 64-bit Windows 10 version 2004 or later. Administrator rights are not needed, except for administrator mode.
 
 Download `InputPilot-Setup-<version>.exe` from [Releases](https://github.com/shuiandy/InputPilot/releases/latest) and run it. The zip and `update.json` on the same page are for automatic updates, you do not need them.
 
@@ -49,7 +50,7 @@ Many Chinese input methods are supported, including WeChat Input, Microsoft Piny
 
 ## Known limitations
 
-- Windows running as administrator do not accept control from ordinary programs, so rules have no effect there.
+- Windows running as administrator do not accept control from ordinary programs. Turn on administrator mode in the settings to make rules work there.
 - Programs inside WSL and SSH are not recognized. Built-in terminals such as the one in VS Code and classic console windows (conhost) are not supported.
 - iFlytek (讯飞) is not supported: it neither reports its state nor accepts changes.
 - Several keyboard layouts of one language, such as US and Dvorak, cannot be chosen separately.

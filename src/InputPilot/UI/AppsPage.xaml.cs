@@ -1,3 +1,4 @@
+using InputPilot.Core.Admin;
 using InputPilot.Core.Config;
 using InputPilot.Core.Engine;
 using InputPilot.Core.Interop;
@@ -45,7 +46,7 @@ public sealed partial class AppsPage : Page
             CurrentCard.Header = Labels.ProgramName(context.ProcessPath, context.Process);
             CurrentCard.Description = status.Controllable
                 ? Texts.Get("apps.status", context.Process, Labels.Of(status.State))
-                : Texts.Get("apps.noAnswer", context.Process);
+                : AdminMode.Active ? Texts.Get("apps.noAnswerAdmin", context.Process) : Texts.Get("apps.noAnswer", context.Process);
             CurrentCard.HeaderIcon = ProgramIcon.Create(context.ProcessPath);
             var rule = config.App(context.Process);
             CurrentPunctuation.IsChecked = rule?.EnglishPunctuation == true;

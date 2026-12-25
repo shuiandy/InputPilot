@@ -1,4 +1,5 @@
 using CommunityToolkit.WinUI.Controls;
+using InputPilot.Core.Admin;
 using InputPilot.Core.Config;
 using InputPilot.Core.Ime;
 using InputPilot.Core.Languages;
@@ -14,7 +15,7 @@ public sealed partial class SettingsPage : Page
     private readonly ConfigStore _config = App.Current.Config;
     private readonly IReadOnlyList<InputState> _states = Labels.States;
     private readonly (ShortcutAction Action, string Name)[] _actions;
-    private bool _loading;
+    private bool _loading, _switchingAdmin;
 
     public SettingsPage()
     {
@@ -44,6 +45,9 @@ public sealed partial class SettingsPage : Page
         DetectedCard.Description = Labels.Detected() is { Length: > 0 } found ? found : Texts.Get("settings.noneDetected");
         RestoreSwitch.IsOn = config.RestoreManual;
         StartupSwitch.IsOn = Startup.Enabled;
+        AdminSwitch.IsOn = AdminMode.Active;
+        AdminSwitch.IsEnabled = Services.AdminSwitch.Available && !_switchingAdmin;
+        AdminCard.Description = Services.AdminSwitch.Available ? Texts.Get("settings.adminDetail") : Texts.Get("settings.adminUnavailable");
         UpdateSwitch.IsOn = config.AutoUpdate;
         ShowUpdate(App.Current.Updates.Status);
         LanguageChoice.SelectedIndex = 1 + Texts.Available.ToList().FindIndex(l => l.Code.Equals(config.Language, StringComparison.OrdinalIgnoreCase));
@@ -73,6 +77,20 @@ public sealed partial class SettingsPage : Page
     private void Enabled_Toggled(object sender, RoutedEventArgs e) { if (!_loading) _config.Update(c => c with { Enabled = EnabledSwitch.IsOn }); }
     private void Restore_Toggled(object sender, RoutedEventArgs e) { if (!_loading) _config.Update(c => c with { RestoreManual = RestoreSwitch.IsOn }); }
     private void Startup_Toggled(object sender, RoutedEventArgs e) { if (!_loading) Startup.Enabled = StartupSwitch.IsOn; }
+
+    private async void Admin_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_loading || _switchingAdmin) return;
+        bool on = AdminSwitch.IsOn;
+        _switchingAdmin = true;
+        AdminSwitch.IsEnabled = false;
+        // Not on this thread: turning it on waits for the answer to the UAC prompt.
+        bool leave = await Task.Run(() => on ? UpdateInstall.LaunchElevated(minimized: false) : Services.AdminSwitch.TurnOff());
+        _switchingAdmin = false;
+        if (leave) App.Current.Quit(); // the other copy takes over
+        else Refresh();
+    }
+
     private void Update_Toggled(object sender, RoutedEventArgs e) { if (!_loading) _config.Update(c => c with { AutoUpdate = UpdateSwitch.IsOn }); }
 
     private void ShowUpdate(UpdateStatus update)

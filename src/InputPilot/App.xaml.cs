@@ -43,15 +43,15 @@ public partial class App : Application
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
-        _showRequest = new EventWaitHandle(false, EventResetMode.AutoReset, "InputPilot.Show" + UpdateInstall.Scope);
-        _instance = new Mutex(true, UpdateInstall.InstanceName, out bool first);
+        _showRequest = Signals.Create(Signals.Show);
+        _instance = Signals.CreateInstance(out bool first);
         if (!first)
         {
             _showRequest.Set();
             Environment.Exit(0);
         }
 
-        _exitRequest = new EventWaitHandle(false, EventResetMode.AutoReset, "InputPilot.Exit" + UpdateInstall.Scope); // set by setup.iss
+        _exitRequest = Signals.Create(Signals.Exit); // set by setup.iss
         DispatcherShutdownMode = DispatcherShutdownMode.OnExplicitShutdown;
         _ui = DispatcherQueue.GetForCurrentThread();
         Config = new ConfigStore(ConfigStore.DefaultDirectory);
@@ -142,7 +142,7 @@ public partial class App : Application
         if (Updates.Launch(minimized)) Quit();
     }
 
-    private void Quit()
+    public void Quit()
     {
         Hotkeys.Dispose();
         _engine?.Dispose();
