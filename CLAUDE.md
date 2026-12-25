@@ -25,4 +25,4 @@ Windows 上按程序、网站和终端里的程序自动切换输入法状态。
 - 键盘钩子里不能做慢操作，不记录按键内容。
 - `.ps1` 文件只用 ASCII。
 - 界面文字不直接写在代码里：在 `src/InputPilot.Core/Languages/` 的每个 JSON 里各加一条，代码用 `Texts.Get("键")`，XAML 用 `{local:Text Key=键}`。
-- 改 `README.md` 时同时改 `README.en.md`。其他文档和提交信息用中文。界面文字、文档和提交信息都不用破折号，提交信息不加 AI 署名。
+- 改 `README.md` 时同时改 `README.en.md`。其他文档用中文。提交信息、PR 标题和 PR 说明用英文。界面文字、文档和提交信息都不用破折号，提交信息不加 AI 署名。

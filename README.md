@@ -39,18 +39,7 @@ Windows 上按程序、网站和终端里的程序自动切换输入法中英文
 
 ## 支持的输入法
 
-| 输入法 | 实测版本 | 说明 |
-|---|---|---|
-| 微信输入法 | 3.0.4 | |
-| 微软拼音 | Windows 自带 | |
-| 微软五笔 | Windows 自带 | 只测过切换 |
-| 搜狗 | 16.11 | 只在 Windows 沙盒里测过 |
-| 小狼毫（Rime） | 0.18.0 | 只在 Windows 沙盒里测过 |
-| 百度 | 6.2.1 | 只在 Windows 沙盒里测过；单按 Alt 的快捷键无效 |
-| 豆包 | 1.2.1 | 只在 Windows 沙盒里测过；有时要替你按一次 Shift 才能切回中文 |
-| 讯飞 | | 不支持，它不报告状态也不接受切换 |
-
-其他中文输入法按通用方式处理，没有实测。浏览器测过 Chrome、Edge 和 Firefox。
+支持多种中文输入法，包括微信输入法、微软拼音、微软五笔、搜狗、小狼毫（Rime）、百度和豆包。遇到问题请提 [issue](https://github.com/shuiandy/InputPilot/issues)，写上输入法的名称和版本。
 
 ## 隐私
 
@@ -62,6 +51,7 @@ Windows 上按程序、网站和终端里的程序自动切换输入法中英文
 
 - 以管理员身份运行的窗口不接受普通程序的控制，规则对它们无效。
 - WSL 和 SSH 里面的程序认不出来；不支持 VS Code 等内置终端和传统控制台窗口（conhost）。
+- 不支持讯飞输入法，它不报告中英文状态，也不接受切换。
 - 同一语言的多个键盘布局（如美式和 Dvorak）不能分别指定。
 
 各输入法的细节和更多限制见[开发文档](docs/development.md#已知限制)。
@@ -73,7 +63,7 @@ Windows 上按程序、网站和终端里的程序自动切换输入法中英文
     dotnet build src\InputPilot -c Release   # 输出在 artifacts\
     dotnet test tests\InputPilot.Core.Tests
 
-实现原理、实机测试、发布和添加语言的方法见[开发文档](docs/development.md)。欢迎提 issue 和 PR，报告输入法问题时请写上输入法的名称和版本。
+实现原理、实机测试、发布和添加语言的方法见[开发文档](docs/development.md)。欢迎提 PR。
 
 ## 许可证
 
