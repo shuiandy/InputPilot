@@ -77,7 +77,7 @@ function SetEvent(Event: THandle): BOOL; external 'SetEvent@kernel32.dll stdcall
 function CloseHandle(Handle: THandle): BOOL; external 'CloseHandle@kernel32.dll stdcall';
 
 var
-  First, Moved, Installed: Boolean;
+  First, Stopped, Moved, Installed: Boolean;
 
 function Target: String;
 begin
@@ -106,6 +106,7 @@ begin
     CloseHandle(Event);
     for I := 1 to 100 do
       if Running then Sleep(100);
+    Stopped := not Running;
   end;
   Result := not Running;
 end;
@@ -150,12 +151,25 @@ begin
   end;
 end;
 
-procedure DeinitializeSetup;
+{ A virus scanner may still hold a new file, so this keeps trying for a while, like UpdateInstall.cs. }
+procedure Restore;
+var
+  I: Integer;
 begin
-  if Moved and not Installed then begin
+  for I := 1 to 150 do begin
     DelTree(Target, True, True, True);
-    Move(Target + '.old', Target);
+    if not DirExists(Target) and RenameFile(Target + '.old', Target) then Break;
+    Sleep(100);
   end;
+end;
+
+procedure DeinitializeSetup;
+var
+  Code: Integer;
+begin
+  if Installed then Exit;
+  if Moved then Restore;
+  if Stopped then Exec(Target + '\InputPilot.exe', '--minimized', GetEnv('USERPROFILE'), SW_SHOWNORMAL, ewNoWait, Code);
 end;
 
 function InitializeUninstall: Boolean;
