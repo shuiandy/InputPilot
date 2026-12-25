@@ -41,6 +41,8 @@ Name: "en"; MessagesFile: "compiler:Default.isl"
 Name: "zh"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
 
 [CustomMessages]
+en.Startup=Start with Windows
+zh.Startup=开机时启动
 en.DeleteData=Also delete the settings and logs of InputPilot?
 zh.DeleteData=同时删除 InputPilot 的设置和日志吗？
 en.InUse=Files of InputPilot are in use. Close the programs that use them and try again.%n%n%1
@@ -48,7 +50,7 @@ zh.InUse=InputPilot 的文件正在使用中。请关闭占用它们的程序，
 
 [Tasks]
 ; Later this belongs to the switch in the settings, so an update must not touch it.
-Name: "startup"; Description: "{cm:AutoStartProgram,InputPilot}"; Check: FirstInstall
+Name: "startup"; Description: "{cm:Startup}"; Check: FirstInstall
 
 [Files]
 Source: "{#Source}\*"; DestDir: "{#Target}"; Flags: recursesubdirs createallsubdirs ignoreversion
