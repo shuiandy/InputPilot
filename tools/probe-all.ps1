@@ -19,7 +19,7 @@ foreach ($part in $Parts) {
     $paused = @($running | ForEach-Object { $_.Path; Stop-Process -Id $_.Id })
     try {
       if ($part -eq 'ui') { $text = & pwsh -NoProfile -File "$PSScriptRoot\ui-check.ps1" -Exe $app -Out $out -Probe $probe 2>&1 | Out-String }
-      else { $words = if ($part -eq 'taps') { 'features','taps' } else { $part -split ' ' }; $text = & $probe @words 2>&1 | Out-String }
+      else { $words = @(if ($part -eq 'taps') { 'features','taps' } else { $part -split ' ' }); $text = & $probe @words 2>&1 | Out-String }
       $done = $LASTEXITCODE -eq 0
     } finally { foreach ($path in $paused) { explorer.exe $path } }
     "=== $part, try ${try}: $(if ($done) { 'PASS' } else { 'not passed' }) $(Get-Date -Format HH:mm:ss)"

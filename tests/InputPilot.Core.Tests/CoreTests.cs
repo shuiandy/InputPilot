@@ -19,6 +19,10 @@ public class ImeSnapshotTests
     [InlineData(ImeKind.MicrosoftPinyin, true, 0x401, InputState.Chinese)]
     [InlineData(ImeKind.MicrosoftPinyin, true, 0x400, InputState.English)]
     [InlineData(ImeKind.Other, false, 1, InputState.English)]
+    [InlineData(ImeKind.Sogou, true, 0, InputState.Chinese)] // after a switch from another keyboard
+    [InlineData(ImeKind.Sogou, false, 0, InputState.English)]
+    [InlineData(ImeKind.Weasel, false, 0x601, InputState.Chinese)] // each change of the open status flips its mode
+    [InlineData(ImeKind.Weasel, true, 0x600, InputState.English)]
     public void Reads_the_signal_each_ime_uses(ImeKind kind, bool open, int mode, InputState expected) =>
         Assert.Equal(expected, new ImeSnapshot(Zh, open, mode, kind).State);
 
@@ -230,6 +234,18 @@ public class PunctuationTrackerTests
         Assert.Equal(new KeyDecision(',', true), Press(Comma, candidates: true, after: 500));
         Type("NI", candidates: true); // then committed with the mouse
         Assert.Equal(new KeyDecision(',', false), Press(Comma, after: 500));
+    }
+
+    [Fact]
+    public void A_message_in_the_candidate_window_is_not_pinyin()
+    {
+        _tracker.WindowShowsTips = true;
+        Assert.Equal(new KeyDecision(',', false), Press(Comma, candidates: true, after: 500));
+        Type("NI", candidates: true);
+        Press('1', candidates: true);
+        Assert.Equal(new KeyDecision(',', true), Press(Comma, candidates: true, after: 500));
+        Assert.Equal(new KeyDecision(',', false), Press(Comma, after: 500)); // committed, window gone
+        Assert.Equal(new KeyDecision(',', false), Press(Comma, candidates: true, after: 500)); // another message
     }
 
     [Fact]

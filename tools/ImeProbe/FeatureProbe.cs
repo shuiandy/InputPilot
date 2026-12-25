@@ -11,7 +11,7 @@ static class FeatureProbe
     public static bool Run(string dir, string part)
     {
         var store = new ConfigStore(Path.Combine(dir, "config"));
-        foreach (string p in new[] { "ImeProbe.exe", "chrome.exe", "firefox.exe", "WindowsTerminal.exe" })
+        foreach (string p in new[] { "ImeProbe.exe", "chrome.exe", "msedge.exe", "firefox.exe", "WindowsTerminal.exe" })
         {
             store.SetAppRule(p, p, Probe.Chinese);
             store.SetAppPunctuation(p, p, true);
@@ -42,6 +42,11 @@ static class FeatureProbe
                 void Clear() { Probe.Key(0x1B, w); Probe.Key(0x78, w); }
                 Punctuation("Win32", w, Read, Clear);
                 Expect("partial highlight keeps text", w, Read, Clear, "NIHAO>,", t => t.Length > 1 && !t.Any(char.IsAsciiLetter));
+                // Some input methods show a message in their candidate window for a second after a switch.
+                Clear();
+                Probe.Tap(0xA0, w); Thread.Sleep(400); Probe.Tap(0xA0, w); Thread.Sleep(450);
+                Probe.Key(Vk(','), w); Thread.Sleep(300);
+                Check($"comma right after Shift, Shift -> '{Read()}'", Read() == ",");
                 Expect("capital first", w, Read, Clear, "^N,", t => t.EndsWith(','));
 
                 foreach (var (mods, key, want) in new[] { (new[] { 0x11, 0x10 }, 0x79, InputState.English), ([0x11, 0x10], 0x78, InputState.Chinese), ([0x11, 0x12], 0x7A, InputState.EnglishKeyboard), ([0x11, 0x10], 0x78, InputState.Chinese), ([0x11, 0x10], 0x79, InputState.English) })
@@ -59,7 +64,7 @@ static class FeatureProbe
 
                 store.SetAppPunctuation("ImeProbe.exe", "", false);
                 Thread.Sleep(500);
-                Check("changing punctuation keeps manual English", status?.State == InputState.English);
+                Check("changing punctuation keeps manual English", status?.State.General() == InputState.English);
                 engine.Run(ShortcutAction.Chinese, Environment.TickCount64);
                 Thread.Sleep(700);
                 Expect("switched off gives Chinese punctuation", w, Read, Clear, "NIHAO,", t => t == "你好，");
@@ -101,6 +106,7 @@ static class FeatureProbe
         if (part == "fast") Fast();
         if (part == "focus") Focus();
         if (part == "chrome") Chrome();
+        if (part == "chromefast") Chrome(true);
         if (part == "firefox") Firefox();
         if (part == "terminal") Terminal();
         Console.WriteLine($"Features: {pass}/{total} passed");
@@ -236,7 +242,7 @@ static class FeatureProbe
                 else if (keys[i] == '^') Probe.Chord([0x10], Vk(keys[++i]), w);
                 else Probe.Key(Vk(keys[i]), w, pause);
             }
-            Thread.Sleep(pause == 0 ? 600 : 250);
+            Thread.Sleep((pause == 0 ? 600 : 250) + Probe.Extra);
             string text = read();
             Check($"{name} -> '{text}' (state {status?.State})", good(text) && status?.State.General() == InputState.Chinese);
             if (status?.State.General() != InputState.Chinese) new ImeController().Apply(ImeController.FocusTarget(w), Probe.Chinese);
@@ -372,16 +378,36 @@ static class FeatureProbe
             finally { try { host.Kill(); } catch { } InputMethods.Activate(weChat.Id); }
         }
 
-        void Chrome()
+        // How often does punctuation between two words get lost or misplaced in a browser?
+        void Often(string name, nint w, Func<string> read, Action clear)
+        {
+            Probe.Focus(w); Thread.Sleep(1500);
+            foreach (var (keys, want) in new[] { ("NIHAO,NIHAO", "你好,你好"), ("NIHAO ,NIHAO", "你好,你好") })
+                foreach (int pause in new[] { 25, 60 })
+                {
+                    var wrong = new List<string>();
+                    for (int i = 0; i < 20; i++)
+                    {
+                        clear(); Thread.Sleep(150);
+                        foreach (char c in keys) Probe.Key(Vk(c), w, pause);
+                        Thread.Sleep(150); Probe.Key(0x20, w); Thread.Sleep(400 + Probe.Extra / 2);
+                        if (read() is var text && text != want) wrong.Add(text);
+                    }
+                    Check($"{name} {keys} 20 times with {pause} ms between keys, wrong: {wrong.Count} {string.Join(" | ", wrong.Distinct())}", wrong.Count == 0);
+                }
+        }
+
+        void Chrome(bool often = false)
         {
             string page = Path.Combine(dir, "features.html");
             File.WriteAllText(page, "<!doctype html><meta charset=utf-8><title>IPP:</title><textarea id=t autofocus style='width:90%;height:80%'></textarea><script>t.oninput=()=>document.title='IPP:'+t.value;t.onkeydown=e=>{if(e.key=='F9'){t.value='';document.title='IPP:'}}</script>");
-            using var process = Process.Start(new ProcessStartInfo(@"C:\Program Files\Google\Chrome\Application\chrome.exe", $"--user-data-dir=\"{Path.Combine(dir, "chrome2")}\" --no-first-run --no-default-browser-check --window-size=600,300 --app=\"file:///{page.Replace('\\', '/')}\"") { UseShellExecute = false })!;
+            using var process = Process.Start(new ProcessStartInfo(new[] { @"C:\Program Files\Google\Chrome\Application\chrome.exe", Probe.Edge }.First(File.Exists), $"--user-data-dir=\"{Path.Combine(dir, "chrome2")}\" --no-first-run --no-default-browser-check --window-size=600,300 --app=\"file:///{page.Replace('\\', '/')}\"") { UseShellExecute = false })!;
             try
             {
                 nint w = Probe.WaitWindow(h => Native.WindowText(h).StartsWith("IPP:"));
                 Thread.Sleep(1000);
-                Punctuation("Chrome", w, () => Native.WindowText(w)[4..], () => { Probe.Key(0x1B, w); Probe.Key(0x78, w); });
+                Action<string, nint, Func<string>, Action> check = often ? Often : Punctuation;
+                check("Chrome", w, () => Native.WindowText(w)[4..], () => { Probe.Key(0x1B, w); Probe.Key(0x78, w); });
             }
             finally { try { process.Kill(true); } catch { } }
         }
