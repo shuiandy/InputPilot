@@ -23,8 +23,21 @@ public class ImeSnapshotTests
     [InlineData(ImeKind.Sogou, false, 0, InputState.English)]
     [InlineData(ImeKind.Weasel, false, 0x601, InputState.Chinese)] // each change of the open status flips its mode
     [InlineData(ImeKind.Weasel, true, 0x600, InputState.English)]
+    [InlineData(ImeKind.Baidu, true, 0x401, InputState.Chinese)]
+    [InlineData(ImeKind.Baidu, true, 0, InputState.English)] // after its own Shift
+    [InlineData(ImeKind.Baidu, false, 0x401, InputState.English)]
+    [InlineData(ImeKind.Doubao, true, 1, InputState.Chinese)]
+    [InlineData(ImeKind.Doubao, true, 0, InputState.English)] // after its own Shift
+    [InlineData(ImeKind.Doubao, false, 1, InputState.English)]
     public void Reads_the_signal_each_ime_uses(ImeKind kind, bool open, int mode, InputState expected) =>
         Assert.Equal(expected, new ImeSnapshot(Zh, open, mode, kind).State);
+
+    [Theory]
+    [InlineData("170462E1-875A-4DC4-A37D-EB3CEFDE9FEF", ImeKind.Baidu)]
+    [InlineData("9D2B2E2B-3C93-4D2F-9D35-6EEB85F0D2B0", ImeKind.Doubao)]
+    [InlineData("A3F4CDED-B1E9-41EE-9CA6-7B4D0DE6CB0A", ImeKind.Weasel)]
+    [InlineData("00000000-0000-0000-0000-000000000001", ImeKind.Other)]
+    public void Recognizes_input_methods(string clsid, ImeKind expected) => Assert.Equal(expected, ChineseIme.Classify(new Guid(clsid)));
 
     [Fact]
     public void English_layout_wins_over_leftover_ime_values() =>

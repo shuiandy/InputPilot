@@ -44,12 +44,14 @@ public readonly record struct ImeSnapshot(nint Layout, bool? Open, int? Conversi
     }
 }
 
-/// <summary>Reads and sets the input state of another process's window without synthesizing any keystroke.</summary>
+/// <summary>Reads and sets the input state of another process's window. Only Doubao ever needs a keystroke for it.</summary>
 public sealed class ImeController
 {
     private const uint MessageTimeoutMs = 120;
     private const int WeaselLoadTries = 12;
-    private readonly HashSet<uint> _awayFromWeasel = []; // threads last seen with another keyboard or input method
+    private const int DoubaoShiftMs = 300;
+    private readonly Dictionary<uint, ImeKind> _lastKind = []; // what each thread was last seen with, Other for other keyboards too
+    private readonly Dictionary<uint, bool> _doubaoChinese = []; // the mode Doubao's own Shift key toggles, per thread
     private const int ChinesePunctuation = 0x400; // IME_CMODE_SYMBOL, on in Microsoft Pinyin's own Chinese mode
 
     /// <summary>The window that owns keyboard focus inside the foreground window.</summary>
@@ -87,19 +89,24 @@ public sealed class ImeController
     }
 
     /// <summary>
-    /// Weasel starts over in Chinese each time it is switched to, but reports whatever was left from before until
-    /// the first key. Two flips of its mode bring the report up to date and leave the mode as it was.
+    /// After a switch to them, some input methods report a conversion mode that has nothing to do with what they type.
+    /// Weasel starts over in Chinese, but reports whatever was left from before until the first key. Two flips of its
+    /// mode bring the report up to date and leave the mode as it was.
+    /// Doubao keeps its mode, and writing the conversion mode changes only its report, so write what it had before.
     /// </summary>
     public void Settle(nint target, CancellationToken cancel = default)
     {
         uint thread = Native.GetWindowThreadProcessId(target, out _);
-        if ((Native.GetKeyboardLayout(thread) & 0x3FF) != 0x04 || ChineseIme.Current != ImeKind.Weasel)
+        var kind = (Native.GetKeyboardLayout(thread) & 0x3FF) == 0x04 ? ChineseIme.Current : ImeKind.Other;
+        if (_lastKind.Count > 500) { _lastKind.Clear(); _doubaoChinese.Clear(); }
+        bool returned = _lastKind.TryGetValue(thread, out var last) && last != kind;
+        _lastKind[thread] = kind;
+        if (kind == ImeKind.Doubao)
         {
-            if (_awayFromWeasel.Count > 500) _awayFromWeasel.Clear();
-            _awayFromWeasel.Add(thread);
-            return;
+            if (returned) Control(target, Native.IMC_SETCONVERSIONMODE, _doubaoChinese.GetValueOrDefault(thread, true) ? Native.IME_CMODE_NATIVE : 0);
+            else if (NativeMode(target) is { } chinese) _doubaoChinese[thread] = chinese;
         }
-        if (!_awayFromWeasel.Remove(thread)) return;
+        if (kind != ImeKind.Weasel || !returned) return;
         // While it is still loading a flip changes nothing, so look for a difference between the two.
         for (int i = 0; i < WeaselLoadTries && !cancel.IsCancellationRequested; i++)
         {
@@ -167,7 +174,7 @@ public sealed class ImeController
             if (!Read(target).IdentifiedState.Meets(wanted))
             {
                 if (origin is { IsCurrent: false }) return false;
-                SetMode(target, mode);
+                SetMode(target, mode, cancel);
             }
             Thread.Sleep(attempt == 0 ? 15 : 40);
             if (Read(target).IdentifiedState.Meets(wanted))
@@ -179,7 +186,7 @@ public sealed class ImeController
         return false;
     }
 
-    private static void SetMode(nint target, InputState wanted)
+    private static void SetMode(nint target, InputState wanted, CancellationToken cancel)
     {
         // Microsoft Pinyin expresses English through the conversion mode and must stay open. English is exactly 0:
         // with any other bit left on it goes back to Chinese by itself.
@@ -191,10 +198,34 @@ public sealed class ImeController
             if (NativeMode(target) == !chinese) Flip(target);
             return;
         }
+        if (kind == ImeKind.Baidu)
+        {
+            // Writing the conversion mode changes only what it reports. Every opening starts in Chinese.
+            Control(target, Native.IMC_SETOPENSTATUS, 0);
+            if (chinese) Control(target, Native.IMC_SETOPENSTATUS, 1);
+            return;
+        }
+        if (kind == ImeKind.Doubao)
+        {
+            // It types Chinese only when it is open and its own mode is Chinese. Nothing but its Shift key changes that mode.
+            Control(target, Native.IMC_SETOPENSTATUS, chinese ? 1 : 0);
+            if (!chinese || NativeMode(target) != false || !TapShift(target)) return;
+            var clock = Stopwatch.StartNew(); // a second tap would undo the first
+            while (NativeMode(target) != true && clock.ElapsedMilliseconds < DoubaoShiftMs && !cancel.IsCancellationRequested) Thread.Sleep(10);
+            return;
+        }
         if (kind == ImeKind.MicrosoftPinyin && !chinese) { Control(target, Native.IMC_SETCONVERSIONMODE, 0); return; }
         Control(target, Native.IMC_SETOPENSTATUS, chinese ? 1 : 0);
         if (chinese && kind is not (ImeKind.WeChat or ImeKind.Sogou) && Control(target, Native.IMC_GETCONVERSIONMODE, 0) is nint mode && (mode & Native.IME_CMODE_NATIVE) == 0)
             Control(target, Native.IMC_SETCONVERSIONMODE, mode | Native.IME_CMODE_NATIVE | ChinesePunctuation);
+    }
+
+    /// <summary>Only into the window that has the focus, and never while the user holds a key that would turn it into a shortcut.</summary>
+    private static bool TapShift(nint target)
+    {
+        var current = InputTarget.Current;
+        if (current.Focus != target && current.Window != target || HotkeyListener.Held() != 0) return false;
+        return KeyboardHook.Send([KeyboardHook.Input(0xA0, 0x2A, 0, KeyboardHook.Own), KeyboardHook.Input(0xA0, 0x2A, 2, KeyboardHook.Own)]);
     }
 
     private bool SwitchMethod(nint target, MethodId method, CancellationToken cancel, InputTarget? origin)

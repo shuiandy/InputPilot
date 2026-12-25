@@ -30,6 +30,7 @@ public sealed class SwitchEngine : IDisposable
     private Thread? _events, _worker;
     private uint _eventThreadId;
     private readonly PunctuationFilter _punctuation;
+    private readonly ShiftWatcher _shift;
     private ShortcutRequest? _requested;
     private bool _hidden, _always;
     private bool _unannounced; // a new place or a shortcut whose step was cut short by a change of focus
@@ -43,6 +44,7 @@ public sealed class SwitchEngine : IDisposable
         _config = config;
         _onEvent = OnWinEvent;
         _punctuation = new PunctuationFilter(e => Failed?.Invoke(e));
+        _shift = new ShiftWatcher(target => Request(InputState.Chinese, target), e => Failed?.Invoke(e));
     }
 
     /// <summary>Raised on the worker thread.</summary>
@@ -193,6 +195,7 @@ public sealed class SwitchEngine : IDisposable
         bool punctuation = config.Enabled && current.General() == InputState.Chinese && app?.EnglishPunctuation == true;
         if (punctuation && ReferenceEquals(config, _config.Current)) _punctuation.SetTarget(focus, reading.Kind);
         else _punctuation.Cancel();
+        _shift.Watch(reading.Kind == ImeKind.Doubao && reading is { IsChineseLayout: true, Open: false } && !ShiftIsShortcut(config) ? focus : null);
 
         bool hidden = app?.HideIndicator == true || config.Indicator == IndicatorPosition.Off;
         bool announce = _unannounced || last?.State != current || hidden != _hidden || config.IndicatorAlways != _always;
@@ -201,6 +204,9 @@ public sealed class SwitchEngine : IDisposable
         if (announce || last?.Context != context) StatusChanged?.Invoke(status);
         return status;
     }
+
+    private static bool ShiftIsShortcut(AppConfig config) => config.Shortcuts.Any(s => ModifierTap.Parse(s.Keys) is
+        { Keys: Modifiers.LShift or Modifiers.RShift });
 
     private static bool ModifierDown() => GetAsyncKeyState(0x10) < 0 || GetAsyncKeyState(0x11) < 0 || GetAsyncKeyState(0x12) < 0;
 
@@ -213,6 +219,7 @@ public sealed class SwitchEngine : IDisposable
         _worker?.Join(2000);
         _events?.Join(2000);
         _punctuation.Dispose();
+        _shift.Dispose();
     }
 
     [StructLayout(LayoutKind.Sequential)]
