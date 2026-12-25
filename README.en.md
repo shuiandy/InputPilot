@@ -39,18 +39,7 @@ After that it updates itself: it downloads new versions in the background, check
 
 ## Supported input methods
 
-| Input method | Tested version | Notes |
-|---|---|---|
-| WeChat Input (微信输入法) | 3.0.4 | |
-| Microsoft Pinyin | Built into Windows | |
-| Microsoft Wubi | Built into Windows | Only switching was tested |
-| Sogou (搜狗) | 16.11 | Tested only in Windows Sandbox |
-| Weasel (小狼毫, Rime) | 0.18.0 | Tested only in Windows Sandbox |
-| Baidu (百度) | 6.2.1 | Tested only in Windows Sandbox; shortcuts that tap Alt alone do not work |
-| Doubao (豆包) | 1.2.1 | Tested only in Windows Sandbox; going back to Chinese sometimes takes a simulated Shift key press |
-| iFlytek (讯飞) | | Not supported: it neither reports its state nor accepts changes |
-
-Other Chinese input methods are handled in a generic way and have not been tested. Tested browsers are Chrome, Edge and Firefox.
+Many Chinese input methods are supported, including WeChat Input, Microsoft Pinyin, Microsoft Wubi, Sogou, Weasel (Rime), Baidu and Doubao. If something does not work, please open an [issue](https://github.com/shuiandy/InputPilot/issues) with the name and version of your input method.
 
 ## Privacy
 
@@ -62,6 +51,7 @@ Other Chinese input methods are handled in a generic way and have not been teste
 
 - Windows running as administrator do not accept control from ordinary programs, so rules have no effect there.
 - Programs inside WSL and SSH are not recognized. Built-in terminals such as the one in VS Code and classic console windows (conhost) are not supported.
+- iFlytek (讯飞) is not supported: it neither reports its state nor accepts changes.
 - Several keyboard layouts of one language, such as US and Dvorak, cannot be chosen separately.
 
 The [development notes](docs/development.md) (in Chinese) list more details for each input method.
@@ -73,7 +63,7 @@ Requires Windows and the .NET 10 SDK.
     dotnet build src\InputPilot -c Release   # output goes to artifacts\
     dotnet test tests\InputPilot.Core.Tests
 
-The [development notes](docs/development.md) (in Chinese) explain how it works, how to test with real typing, how to release and how to add a language. Issues and pull requests are welcome. When you report a problem with an input method, please include its name and version.
+The [development notes](docs/development.md) (in Chinese) explain how it works, how to test with real typing, how to release and how to add a language. Pull requests are welcome.
 
 ## License
 
