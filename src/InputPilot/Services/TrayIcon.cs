@@ -26,6 +26,8 @@ public sealed class TrayIcon : Win32Window
     protected override void OnCreated()
     {
         _taskbarCreated = RegisterWindowMessageW("TaskbarCreated");
+        ChangeWindowMessageFilterEx(Handle, _taskbarCreated, 1, 0); // Explorer's messages do not reach an elevated window otherwise
+        ChangeWindowMessageFilterEx(Handle, Callback, 1, 0);
         _icon = LoadImageW(0, Path.Combine(AppContext.BaseDirectory, "Assets", "inputpilot.ico"), 1,
             GetSystemMetrics(49), GetSystemMetrics(50), 0x10);
         AddOrRetry();
@@ -131,6 +133,7 @@ public sealed class TrayIcon : Win32Window
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern nint LoadImageW(nint instance, string name, uint type, int cx, int cy, uint flags);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern uint RegisterWindowMessageW(string name);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool AppendMenuW(nint menu, uint flags, nint id, string? text);
+    [DllImport("user32.dll")] private static extern bool ChangeWindowMessageFilterEx(nint hwnd, uint message, uint action, nint info);
     [DllImport("user32.dll")] private static extern int GetSystemMetrics(int index);
     [DllImport("user32.dll")] private static extern bool DestroyIcon(nint icon);
     [DllImport("user32.dll")] private static extern nint CreatePopupMenu();

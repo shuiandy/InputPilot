@@ -16,6 +16,9 @@
             <controls:SettingsCard Header="{local:Text Key=settings.startup}">
                 <ToggleSwitch x:Name="StartupSwitch" OnContent="{local:Text Key=common.on}" OffContent="{local:Text Key=common.off}" Toggled="Startup_Toggled" AutomationProperties.Name="{local:Text Key=settings.startup}"/>
             </controls:SettingsCard>
+            <controls:SettingsCard x:Name="AdminCard" Header="{local:Text Key=settings.admin}" Description=" ">
+                <ToggleSwitch x:Name="AdminSwitch" OnContent="{local:Text Key=common.on}" OffContent="{local:Text Key=common.off}" Toggled="Admin_Toggled" AutomationProperties.Name="{local:Text Key=settings.admin}"/>
+            </controls:SettingsCard>
 
             <controls:SettingsCard Header="{local:Text Key=settings.language}">
                 <ComboBox x:Name="LanguageChoice" MinWidth="140" SelectionChanged="Language_Changed" AutomationProperties.Name="{local:Text Key=settings.language}"/>

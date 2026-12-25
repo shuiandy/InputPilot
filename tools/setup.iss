@@ -6,8 +6,10 @@
 #ifndef Source
   #error Pass /DSource=<folder with InputPilot.exe>
 #endif
+; In administrator mode (AdminMode.cs) an elevated copy runs from Program Files. This setup never touches it, except to have it removed.
 ; The program updates itself by replacing this whole folder (UpdateInstall.cs), so the folder is fixed and the uninstaller lives next to it.
 #define Target "{localappdata}\Programs\InputPilot"
+#define Admin "{commonpf64}\InputPilot\app\InputPilot.exe"
 #define Data "{localappdata}\InputPilot"
 
 [Setup]
@@ -45,6 +47,8 @@ en.Startup=Start with Windows
 zh.Startup=开机时启动
 en.DeleteData=Also delete the settings and logs of InputPilot?
 zh.DeleteData=同时删除 InputPilot 的设置和日志吗？
+en.AdminLeft=InputPilot runs in administrator mode. Allow the change when Windows asks, so that this part can be removed too.
+zh.AdminLeft=InputPilot 开着管理员模式。请在 Windows 询问时允许更改，这样才能把这部分也删除。
 en.InUse=Files of InputPilot are in use. Close the programs that use them and try again.%n%n%1
 zh.InUse=InputPilot 的文件正在使用中。请关闭占用它们的程序，然后重试。%n%n%1
 
@@ -174,11 +178,24 @@ begin
   if Stopped then Exec(Target + '\InputPilot.exe', '--minimized', GetEnv('USERPROFILE'), SW_SHOWNORMAL, ewNoWait, Code);
 end;
 
+{ Administrator mode has files and a scheduled task that only an administrator can remove. }
+function RemoveAdmin: Boolean;
+var
+  Code: Integer;
+begin
+  Result := not FileExists(ExpandConstant('{#Admin}'));
+  while not Result do begin
+    Result := ShellExec('runas', ExpandConstant('{#Admin}'), '--remove-admin', ExpandConstant('{sys}'), SW_SHOWNORMAL, ewWaitUntilTerminated, Code) and (Code = 0);
+    if not Result and (SuppressibleMsgBox(CustomMessage('AdminLeft'), mbError, MB_RETRYCANCEL, IDCANCEL) <> IDRETRY) then Break;
+  end;
+end;
+
 function InitializeUninstall: Boolean;
 begin
   Result := True;
   while Result and not Stop do
     Result := SuppressibleMsgBox(FmtMessage(SetupMessage(msgUninstallAppRunningError), ['InputPilot']), mbError, MB_OKCANCEL, IDCANCEL) = IDOK;
+  if Result then Result := RemoveAdmin;
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);

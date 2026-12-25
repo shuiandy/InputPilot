@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
+using InputPilot.Core.Admin;
 using InputPilot.Core.Browser;
 using InputPilot.Core.Ime;
 using InputPilot.Core.Input;
@@ -138,9 +139,9 @@ public sealed partial class ConfigStore
 
     public ConfigStore(string directory)
     {
-        Directory.CreateDirectory(directory);
+        UserFiles.Run(() => Directory.CreateDirectory(directory));
         _path = Path.Combine(directory, "config.json");
-        _current = Load();
+        _current = UserFiles.Run(Load);
     }
 
     public event Action? Changed;
@@ -161,8 +162,11 @@ public sealed partial class ConfigStore
             var next = change(_current);
             if (next.Equals(_current)) return;
             string temp = _path + ".tmp";
-            File.WriteAllText(temp, JsonSerializer.Serialize(next, Json));
-            File.Move(temp, _path, overwrite: true);
+            UserFiles.Run(() =>
+            {
+                File.WriteAllText(temp, JsonSerializer.Serialize(next, Json));
+                File.Move(temp, _path, overwrite: true);
+            });
             _current = next;
         }
         Changed?.Invoke();
@@ -243,7 +247,7 @@ public sealed partial class ConfigStore
         return old is null ? [.. list, next!] : next is null ? [.. list.Where(r => r != old)] : [.. list.Select(r => r == old ? next : r)];
     }
 
-    public void Export(string path) => File.WriteAllText(path, JsonSerializer.Serialize(_current, Json));
+    public void Export(string path) => UserFiles.Run(() => File.WriteAllText(path, JsonSerializer.Serialize(_current, Json)));
 
     /// <summary>Replaces all settings with those in the file. False when the file is not an InputPilot settings file.</summary>
     public bool Import(string path) => Import(path, out _);
@@ -252,7 +256,7 @@ public sealed partial class ConfigStore
     {
         invalidField = null;
         AppConfig? imported;
-        try { imported = Parse(File.ReadAllText(path), importing: true); }
+        try { imported = Parse(UserFiles.Run(() => File.ReadAllText(path)), importing: true); }
         catch (JsonException e)
         {
             invalidField = e.Path;
@@ -260,7 +264,7 @@ public sealed partial class ConfigStore
         }
         Update(_ =>
         {
-            if (File.Exists(_path)) File.Copy(_path, _path + ".before-import", overwrite: true);
+            UserFiles.Run(() => { if (File.Exists(_path)) File.Copy(_path, _path + ".before-import", overwrite: true); });
             return imported;
         });
         return true;
