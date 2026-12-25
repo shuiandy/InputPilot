@@ -87,7 +87,7 @@ static class EngineProbe
             Probe.Focus(form); Wait(Probe.Chinese); Thread.Sleep(600);
             new ImeController().Apply(ImeController.FocusTarget(form), Probe.English);
             Thread.Sleep(1200);
-            Check("manual change is kept", new ImeController().Read(ImeController.FocusTarget(form)).State == Probe.English);
+            Check("manual change is kept", new ImeController().Read(ImeController.FocusTarget(form)).State.General() == Probe.English);
             Probe.Focus(web); Thread.Sleep(400);
             Step("rule returns on re-entry", Probe.Chinese, () => Probe.Focus(form), form, "IPW:");
 
@@ -124,7 +124,7 @@ static class EngineProbe
 
         bool Wait(InputState wanted)
         {
-            for (int i = 0; i < 150; i++) { if (status?.State == wanted) return true; Thread.Sleep(10); }
+            for (int i = 0; i < 150; i++) { if (status?.State.General() == wanted) return true; Thread.Sleep(10); }
             return false;
         }
 

@@ -66,7 +66,7 @@ public sealed class HotkeyListener : IDisposable
         return false;
     }
 
-    private static Modifiers Held()
+    internal static Modifiers Held()
     {
         var held = Modifiers.None;
         for (int vk = 0xA0; vk <= 0xA5; vk++) if (GetAsyncKeyState(vk) < 0) held |= ModifierTap.FromKey(vk);
@@ -75,7 +75,7 @@ public sealed class HotkeyListener : IDisposable
     }
 
     /// <summary>Down now or pressed since the last call.</summary>
-    private static bool MouseUsed()
+    internal static bool MouseUsed()
     {
         bool used = false;
         foreach (int button in (ReadOnlySpan<int>)[1, 2, 4]) used |= GetAsyncKeyState(button) != 0;
