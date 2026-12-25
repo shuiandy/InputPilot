@@ -40,7 +40,7 @@ After that it updates itself: it downloads new versions in the background, check
 
 ## Supported input methods
 
-Many Chinese input methods are supported, including WeChat Input, Microsoft Pinyin, Microsoft Wubi, Sogou, Weasel (Rime), Baidu and Doubao. If something does not work, please open an [issue](https://github.com/shuiandy/InputPilot/issues) with the name and version of your input method.
+Many Chinese input methods are supported, including WeChat Input, Microsoft Pinyin, Microsoft Wubi, Sogou, Weasel (Rime), Baidu and Doubao. Microsoft's Korean input method can be switched between Hangul and English too. If something does not work, please open an [issue](https://github.com/shuiandy/InputPilot/issues) with the name and version of your input method.
 
 ## Privacy
 
@@ -52,6 +52,7 @@ Many Chinese input methods are supported, including WeChat Input, Microsoft Piny
 
 - Windows running as administrator do not accept control from ordinary programs. Turn on administrator mode in the settings to make rules work there.
 - Programs inside WSL and SSH are not recognized. Built-in terminals such as the one in VS Code and classic console windows (conhost) are not supported.
+- For Japanese, switching between kana and English was tested only with the previous version of Microsoft IME, not with the current one that Windows 11 uses by default.
 - iFlytek (讯飞) is not supported: it neither reports its state nor accepts changes.
 - Several keyboard layouts of one language, such as US and Dvorak, cannot be chosen separately.
 

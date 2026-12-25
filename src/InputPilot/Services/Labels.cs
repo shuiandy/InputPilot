@@ -13,7 +13,7 @@ public static class Labels
     public static IReadOnlyList<InputState> States => InputStates.Installed();
 
     /// <summary>What new rules start with.</summary>
-    public static InputState Suggested(InputState wanted) => States is var states && states.Any(s => s.Meets(wanted)) ? states.First(s => s.Meets(wanted)) : states.FirstOrDefault();
+    public static InputState Suggested(InputState wanted) => States is var states && states.Any(s => s.Meets(wanted)) ? states.First(s => s.Meets(wanted)) : states.FirstOrDefault(s => s.Mode() == wanted.Mode(), states.FirstOrDefault());
 
     /// <summary>The choices for an existing rule, which may name a keyboard that has been removed since.</summary>
     public static IReadOnlyList<InputState> StatesWith(InputState current, bool optional = false) =>
@@ -38,14 +38,20 @@ public static class Labels
             InputState.Unknown => Texts.Get("state.unrecognized"),
             InputState.Chinese or InputState.English => mode ? WithMode(MethodFor(0x04)!, state) : MethodFor(0x04)!,
             InputState.EnglishKeyboard => KeyboardName(ImeController.Layouts().Select(l => (int)(l & 0xFFFF)).FirstOrDefault(l => (l & 0x3FF) == 0x09, 0x09)),
-            _ => MethodFor(state.Language() ?? 0) ?? KeyboardName(state.Language() ?? 0),
+            _ when (MethodFor(state.Language() ?? 0) ?? KeyboardName(state.Language() ?? 0)) is var name => mode ? WithMode(name, state) : name,
+            _ => "",
         };
     }
 
-    private static string WithMode(string name, InputState state) => state.General() switch
+    private static string WithMode(string name, InputState state) => state.Mode() switch
     {
-        InputState.Chinese => Texts.Get("state.chinese", name),
         InputState.English => Texts.Get("state.english", name),
+        InputState.Chinese => (state.General().Language() & 0x3FF) switch
+        {
+            0x11 => Texts.Get("state.japanese", name),
+            0x12 => Texts.Get("state.korean", name),
+            _ => Texts.Get("state.chinese", name),
+        },
         _ => name,
     };
 
@@ -81,6 +87,8 @@ public static class Labels
         InputState.Chinese => Texts.Get("state.shortChinese"),
         InputState.English => Texts.Get("state.shortEnglish"),
         InputState.EnglishKeyboard => "EN",
+        var other when other.Mode() == InputState.English => Texts.Get("state.shortLatin"),
+        var other when other.Mode() == InputState.Chinese => (other.Language() & 0x3FF) == 0x11 ? Texts.Get("state.shortJapanese") : Texts.Get("state.shortKorean"),
         _ => Culture(state.General().Language() ?? 0)?.TwoLetterISOLanguageName.ToUpperInvariant() ?? "?",
     };
 

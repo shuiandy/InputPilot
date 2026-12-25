@@ -194,7 +194,7 @@ public sealed partial class ConfigStore
     {
         IndicatorColors = colors is { } own
             ? [.. c.IndicatorColors.Where(x => x.State != state), new StateColor(state, IndicatorPalette.Hex(own.Back), IndicatorPalette.Hex(own.Text))]
-            : [.. c.IndicatorColors.Where(x => x.State != state && x.State != state.General())],
+            : [.. c.IndicatorColors.Where(x => !state.Scopes().Contains(x.State))],
     });
 
     /// <summary>Nothing goes back to the usual text, also where the text was chosen for the language as a whole.</summary>
@@ -202,7 +202,7 @@ public sealed partial class ConfigStore
     {
         IndicatorTexts = !string.IsNullOrWhiteSpace(text)
             ? [.. c.IndicatorTexts.Where(x => x.State != state), new StateText(state, text.Trim())]
-            : [.. c.IndicatorTexts.Where(x => x.State != state && x.State != state.General())],
+            : [.. c.IndicatorTexts.Where(x => !state.Scopes().Contains(x.State))],
     });
 
     private static AppRule? OrNothing(AppRule rule) => rule is { State: InputState.Unknown, EnglishPunctuation: false, HideIndicator: false } ? null : rule;

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Runtime.InteropServices;
 
 namespace InputPilot.Core.Ime;
@@ -5,7 +6,7 @@ namespace InputPilot.Core.Ime;
 /// <summary>Identifies an input method the way Windows does.</summary>
 public readonly record struct MethodId(int Language, Guid Clsid, Guid Profile);
 
-/// <param name="Name">As Windows shows it, e.g. 微信输入法.</param>
+/// <param name="Name">As Windows shows it, e.g. 微信输入法, with the language where that is needed to tell it from another.</param>
 public sealed record InputMethod(MethodId Id, string Name);
 
 /// <summary>
@@ -37,7 +38,17 @@ public static class InputMethods
             return list;
         }) ?? [];
         Volatile.Write(ref _enabledUntil, Environment.TickCount64 + 2000);
-        return _enabled = found;
+        return _enabled = Distinct(found);
+    }
+
+    /// <summary>Windows calls both the Japanese and the Korean one Microsoft IME, so names shared by languages get the language.</summary>
+    public static IReadOnlyList<InputMethod> Distinct(IReadOnlyList<InputMethod> methods) =>
+        [.. methods.Select(m => methods.Any(o => o.Name == m.Name && o.Id.Language != m.Id.Language) ? m with { Name = $"{m.Name} ({LanguageName(m.Id.Language)})" } : m)];
+
+    private static string LanguageName(int language)
+    {
+        try { return CultureInfo.GetCultureInfo(language) is { IsNeutralCulture: false, Parent: { Name.Length: > 0 } parent } ? parent.DisplayName : CultureInfo.GetCultureInfo(language).DisplayName; }
+        catch (CultureNotFoundException) { return $"0x{language:X4}"; }
     }
 
     /// <summary>The enabled methods of one language, when there is a choice to make; otherwise empty.</summary>

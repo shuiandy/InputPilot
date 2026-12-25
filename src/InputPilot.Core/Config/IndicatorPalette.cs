@@ -37,24 +37,25 @@ public static class IndicatorPalette
     /// <param name="state">Unknown for a message that is not about a state.</param>
     /// <param name="dark">Whether Windows shows apps in dark mode.</param>
     public static BadgeColors Of(InputState state, AppConfig config, bool dark) =>
-        Chosen(state, config) ?? (state.General() != state ? Chosen(state.General(), config) : null) ??
+        Chosen(state, config) ??
         (config.IndicatorScheme == IndicatorScheme.Custom ? Custom(config) : Default(state.General(), config.IndicatorScheme, dark));
 
     /// <summary>Whether the user chose colors for this state, or for its language as a whole.</summary>
-    public static bool HasOwn(InputState state, AppConfig config) => (Chosen(state, config) ?? Chosen(state.General(), config)) is not null;
+    public static bool HasOwn(InputState state, AppConfig config) => Chosen(state, config) is not null;
 
     /// <summary>The user's colors for all states.</summary>
     public static BadgeColors Custom(AppConfig config) => Pair(config.IndicatorCustom?.Color, config.IndicatorCustom?.TextColor) ?? Presets[4];
 
     /// <summary>The user's own text for a state, else null.</summary>
     public static string? TextOf(InputState state, AppConfig config) =>
-        (config.IndicatorTexts.FirstOrDefault(t => t.State == state) ?? config.IndicatorTexts.FirstOrDefault(t => t.State == state.General()))?.Text is { } text
+        state.Scopes().Select(s => config.IndicatorTexts.FirstOrDefault(t => t.State == s)).FirstOrDefault(t => t is not null)?.Text is { } text
             && !string.IsNullOrWhiteSpace(text) ? text.Trim() : null;
 
     public static string Hex(Color c) => $"#{c.R:X2}{c.G:X2}{c.B:X2}";
 
     private static BadgeColors? Chosen(InputState state, AppConfig config) =>
-        config.IndicatorColors.FirstOrDefault(c => c.State == state) is { } own ? Pair(own.Color, own.TextColor) : null;
+        state.Scopes().Select(s => config.IndicatorColors.FirstOrDefault(c => c.State == s) is { } own ? Pair(own.Color, own.TextColor) : null)
+            .FirstOrDefault(c => c is not null);
 
     private static BadgeColors? Pair(string? color, string? textColor) =>
         Parse(color) is { } back ? new BadgeColors(back, Parse(textColor) ?? BadgeColors.TextOn(back)) : null;
@@ -67,14 +68,14 @@ public static class IndicatorPalette
         IndicatorScheme.Soft => state switch
         {
             InputState.Chinese => new(Opaque(0xFBE0DE), Opaque(0x9B1C1C)),
-            InputState.English => new(Opaque(0xDCE8FB), Opaque(0x1B4A9C)),
+            _ when state.Mode() == InputState.English => new(Opaque(0xDCE8FB), Opaque(0x1B4A9C)),
             InputState.EnglishKeyboard or InputState.Unknown => new(Opaque(0xE6E8EB), Opaque(0x363B42)),
             _ => new(Opaque(0xDDF1E4), Opaque(0x1D5E39)),
         },
         _ => new(state switch
         {
             InputState.Chinese => Opaque(0xD83B3B),
-            InputState.English => Opaque(0x2B6CD4),
+            _ when state.Mode() == InputState.English => Opaque(0x2B6CD4),
             InputState.EnglishKeyboard or InputState.Unknown => Opaque(0x4A4F57),
             _ => Opaque(0x2E8B57),
         }, Color.White),

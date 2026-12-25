@@ -4,6 +4,7 @@ using InputPilot.Core.Config;
 using InputPilot.Core.Engine;
 using InputPilot.Core.Ime;
 using InputPilot.Core.Input;
+using InputPilot.Core.Interop;
 using InputPilot.Core.Terminal;
 
 namespace InputPilot.Core.Tests;
@@ -489,7 +490,8 @@ public class RuleOptionTests
     public void Other_keyboards_are_states()
     {
         var japanese = InputStates.ForLanguage(0x0411);
-        Assert.Equal(japanese, new ImeSnapshot(0x04110411, true, 1).State);
+        Assert.True(new ImeSnapshot(0x04110411, true, 1).State.Meets(japanese));
+        Assert.Equal(InputStates.ForLanguage(0x0407), new ImeSnapshot(0x04070407, true, 1).State);
         Assert.Equal(InputState.EnglishKeyboard, new ImeSnapshot(0x04090809, true, 1).State);
         Assert.Equal(InputState.Unknown, new ImeSnapshot(0, null, null).State);
         var store = Store(out string dir);
@@ -560,7 +562,9 @@ public class InstalledStateTests
     public void Only_installed_keyboards_are_offered()
     {
         Assert.Equal([InputState.Chinese, InputState.English, InputState.EnglishKeyboard], InputStates.For([0x1009, 0x0804, 0x0409]));
-        Assert.Equal([InputState.EnglishKeyboard, InputStates.ForLanguage(0x0411)], InputStates.For([0x0411, 0x0409]));
+        Assert.Equal([InputState.EnglishKeyboard, InputStates.ForLanguage(0x0407)], InputStates.For([0x0407, 0x0409]));
+        Assert.Equal([InputState.EnglishKeyboard, InputStates.ForLanguage(0x0411, InputState.Chinese), InputStates.ForLanguage(0x0411, InputState.English)],
+            InputStates.For([0x0411, 0x0409]));
         Assert.Empty(InputStates.For([]));
     }
 
@@ -578,6 +582,103 @@ public class InstalledStateTests
     }
 }
 
+public class JapaneseAndKoreanTests
+{
+    private const int Japanese = 0x0411, Korean = 0x0412;
+    private static readonly MethodId J = new(Japanese, Guid.NewGuid(), Guid.NewGuid());
+
+    [Theory]
+    [InlineData(Japanese, true, 0x19, InputState.Chinese)]  // hiragana
+    [InlineData(Japanese, true, 0x1B, InputState.Chinese)]  // katakana
+    [InlineData(Japanese, true, 0x18, InputState.Unknown)]  // full-width letters
+    [InlineData(Japanese, true, 0x10, InputState.English)]
+    [InlineData(Japanese, false, 0x19, InputState.English)]
+    [InlineData(Japanese, true, null, InputState.Chinese)]
+    [InlineData(Japanese, null, null, InputState.Unknown)]
+    [InlineData(Korean, true, 1, InputState.Chinese)]
+    [InlineData(Korean, true, 0, InputState.English)]
+    [InlineData(Korean, false, 0, InputState.English)]
+    [InlineData(Korean, true, 0x18, InputState.Unknown)]    // full-width letters
+    [InlineData(Korean, true, 0x09, InputState.Chinese)]    // Hangul after full-width letters
+    [InlineData(Korean, false, 1, InputState.English)]
+    [InlineData(Japanese, true, 0x13, InputState.Chinese)]  // half-width katakana
+    [InlineData(Japanese, false, 0, InputState.English)]
+    public void Reading_tells_the_mode(int language, bool? open, int? conversion, InputState mode)
+    {
+        var state = new ImeSnapshot(language | language << 16, open, conversion).State;
+        Assert.Equal(InputStates.ForLanguage(language, mode), state);
+        Assert.Equal((language, mode), (state.Language(), state.Mode()));
+    }
+
+    // Written as measured with ImeProbe: o is the open status, c the conversion mode.
+    [Theory]
+    [InlineData(Japanese, true, 0x19, "c00 o01 c19")]
+    [InlineData(Japanese, true, 0x1B, "c00 o01 c1B")]  // the kind of kana stays
+    [InlineData(Japanese, true, 0x00, "c00 o01 c09")]
+    [InlineData(Japanese, true, null, "o01")]
+    [InlineData(Japanese, false, 0x19, "c00 o00")]     // only closing it would break its own key
+    [InlineData(Japanese, false, null, "o00")]
+    [InlineData(Korean, true, 0x00, "o01 c01")]
+    [InlineData(Korean, true, 0x01, "o01")]
+    [InlineData(Korean, false, 0x01, "o00 c00")]
+    [InlineData(Korean, false, 0x00, "o00")]
+    public void Setting_the_mode_writes_what_the_method_needs(int language, bool native, int? mode, string expected) =>
+        Assert.Equal(expected, string.Join(' ', ImeController.OtherModeWrites(language, native, mode)
+            .Select(w => $"{(w.Command == Native.IMC_SETOPENSTATUS ? 'o' : 'c')}{w.Value:X2}")));
+
+    [Fact]
+    public void The_method_keeps_its_mode()
+    {
+        var kana = InputStates.ForMethod(J, InputState.Chinese);
+        Assert.Equal(kana, new ImeSnapshot(0x04110411, true, 0x19, Method: J).State);
+        Assert.Equal(kana, new ImeSnapshot(0x04110411, true, 0x19, SoleMethod: J).IdentifiedState);
+        Assert.Equal(InputStates.ForLanguage(Japanese, InputState.Chinese), kana.General());
+    }
+
+    [Fact]
+    public void A_rule_without_a_mode_is_met_by_every_mode()
+    {
+        foreach (var mode in new[] { InputState.Chinese, InputState.English })
+        {
+            var state = InputStates.ForMethod(J, mode);
+            Assert.True(state.Meets(InputStates.ForLanguage(Japanese)));
+            Assert.True(state.Meets(InputStates.ForMethod(J, InputState.Unknown)));
+            Assert.True(state.Meets(InputStates.ForLanguage(Japanese, mode)));
+            Assert.False(InputStates.ForLanguage(Japanese).Meets(InputStates.ForLanguage(Japanese, mode)));
+            Assert.False(state.Meets(mode)); // plain Chinese and English belong to the Chinese input method
+        }
+        Assert.False(InputStates.ForLanguage(Japanese, InputState.English).Meets(InputStates.ForLanguage(Japanese, InputState.Chinese)));
+        Assert.False(InputStates.ForLanguage(Japanese, InputState.English).Meets(InputStates.ForLanguage(Korean, InputState.English)));
+    }
+
+    [Fact]
+    public void Settings_store_the_mode()
+    {
+        foreach (var (state, text) in new[]
+        {
+            (InputStates.ForLanguage(Japanese, InputState.Chinese), "Language:0411:Native"), (InputStates.ForLanguage(Korean, InputState.English), "Language:0412:English"),
+            (InputStates.ForLanguage(Japanese), "Language:0411"), (InputStates.ForMethod(J, InputState.Chinese), $"Method:0411{J.Clsid:B}{J.Profile:B}:Native"),
+        })
+        {
+            Assert.Equal(text, InputStates.Text(state));
+            Assert.Equal(state, InputStates.Parse(text));
+        }
+        foreach (string bad in new[] { "Language:0411:Chinese", "Language:0411:", "Language:0407:Native", "Language::Native" }) Assert.Null(InputStates.Parse(bad));
+    }
+
+    [Fact]
+    public void Colors_and_texts_chosen_for_the_language_cover_its_modes()
+    {
+        var kana = InputStates.ForLanguage(Japanese, InputState.Chinese);
+        var config = new AppConfig { IndicatorColors = [new(InputStates.ForLanguage(Japanese), "#010203")], IndicatorTexts = [new(InputStates.ForLanguage(Japanese), "JP")] };
+        Assert.Equal("#010203", IndicatorPalette.Hex(IndicatorPalette.Of(kana, config, false).Back));
+        Assert.Equal("JP", IndicatorPalette.TextOf(kana, config));
+        var usual = new AppConfig();
+        Assert.Equal(IndicatorPalette.Of(InputState.English, usual, false), IndicatorPalette.Of(InputStates.ForLanguage(Japanese, InputState.English), usual, false));
+        Assert.NotEqual(IndicatorPalette.Of(InputState.Chinese, usual, false), IndicatorPalette.Of(kana, usual, false));
+    }
+}
+
 public class InputMethodStateTests
 {
     private static readonly MethodId A = new(0x0804, Guid.NewGuid(), Guid.NewGuid()), B = new(0x0804, Guid.NewGuid(), Guid.NewGuid()), J = new(0x0411, Guid.NewGuid(), Guid.NewGuid());
@@ -588,7 +689,22 @@ public class InputMethodStateTests
     {
         IReadOnlyList<InputMethod> Choices(int language) => language == 0x0804 ? [new(A, "A"), new(B, "B")] : [];
         Assert.Equal([AChinese, InputStates.ForMethod(A, InputState.English), BChinese, BEnglish, InputState.EnglishKeyboard], InputStates.For([0x0409, 0x0804], Choices));
-        Assert.Equal([InputState.EnglishKeyboard, InputStates.ForMethod(J, InputState.Unknown)], InputStates.For([0x0411, 0x0409], l => l == 0x0411 ? [new(J, "J")] : []));
+        Assert.Equal([InputState.EnglishKeyboard, InputStates.ForMethod(J, InputState.Chinese), InputStates.ForMethod(J, InputState.English)], InputStates.For([0x0411, 0x0409], l => l == 0x0411 ? [new(J, "J")] : []));
+    }
+
+    [Fact]
+    public void Methods_with_the_same_name_in_different_languages_are_told_apart()
+    {
+        MethodId korean = new(0x0412, Guid.NewGuid(), Guid.NewGuid());
+        var before = System.Globalization.CultureInfo.CurrentUICulture;
+        System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo("en");
+        try
+        {
+            Assert.Equal(["Pinyin", "Microsoft IME (Japanese)", "Microsoft IME (Korean)"],
+                InputMethods.Distinct([new(A, "Pinyin"), new(J, "Microsoft IME"), new(korean, "Microsoft IME")]).Select(m => m.Name));
+            Assert.Equal(["Microsoft IME", "Pinyin"], InputMethods.Distinct([new(J, "Microsoft IME"), new(A, "Pinyin")]).Select(m => m.Name));
+        }
+        finally { System.Globalization.CultureInfo.CurrentUICulture = before; }
     }
 
     [Fact]

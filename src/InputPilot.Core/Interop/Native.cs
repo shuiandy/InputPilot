@@ -12,6 +12,7 @@ public static class Native
     public const int IMC_GETOPENSTATUS = 0x0005;
     public const int IMC_SETOPENSTATUS = 0x0006;
     public const int IME_CMODE_NATIVE = 0x0001;
+    public const int IME_CMODE_FULLSHAPE = 0x0008;
     public const uint SMTO_ABORTIFHUNG = 0x0002;
 
     [StructLayout(LayoutKind.Sequential)]

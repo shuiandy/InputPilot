@@ -16,11 +16,11 @@ public readonly record struct ImeSnapshot(nint Layout, bool? Open, int? Conversi
     public bool IsChineseLayout => (Language & 0x3FF) == 0x04;
 
     public InputState State => (Method, Mode) is ({ } method, not InputState.Unknown and var mode) && method.Language == Language
-        ? InputStates.ForMethod(method, IsChineseLayout ? mode : InputState.Unknown) : Mode;
+        ? InputStates.ForMethod(method, mode.Mode()) : Mode;
 
     // Keep the generic state for the UI, but still recognize a rule saved when there were several methods.
     public InputState IdentifiedState => SoleMethod is { } sole && sole.Language == Language && Mode != InputState.Unknown
-        ? InputStates.ForMethod(sole, IsChineseLayout ? Mode : InputState.Unknown) : State;
+        ? InputStates.ForMethod(sole, Mode.Mode()) : State;
 
     private InputState Mode
     {
@@ -28,7 +28,7 @@ public readonly record struct ImeSnapshot(nint Layout, bool? Open, int? Conversi
         {
             if (Layout == 0) return InputState.Unknown;
             if ((Language & 0x3FF) == 0x09) return InputState.EnglishKeyboard;
-            if (!IsChineseLayout) return InputStates.ForLanguage(Language);
+            if (!IsChineseLayout) return InputStates.ForLanguage(Language, InputStates.HasModes(Language) ? OtherMode : InputState.Unknown);
             if (Open is null) return InputState.Unknown;
             // Weasel flips its mode on every change of the open status, so only the conversion mode tells which one is on.
             if (Kind == ImeKind.Weasel && Conversion is not null)
@@ -42,6 +42,18 @@ public readonly record struct ImeSnapshot(nint Layout, bool? Open, int? Conversi
             return (Conversion.Value & Native.IME_CMODE_NATIVE) != 0 ? InputState.Chinese : InputState.English;
         }
     }
+
+    /// <summary>
+    /// Japanese and Korean: closed is English. While open, the conversion mode can still ask for letters; full-width
+    /// ones are neither what a rule for English nor what one for kana wants.
+    /// </summary>
+    private InputState OtherMode => Open switch
+    {
+        null => InputState.Unknown,
+        false => InputState.English,
+        _ when Conversion is not { } mode || (mode & Native.IME_CMODE_NATIVE) != 0 => InputState.Chinese,
+        _ => (Conversion & Native.IME_CMODE_FULLSHAPE) != 0 ? InputState.Unknown : InputState.English,
+    };
 }
 
 /// <summary>Reads and sets the input state of another process's window. Only Doubao ever needs a keystroke for it.</summary>
@@ -151,20 +163,16 @@ public sealed class ImeController
         {
             if (!InputMethods.Enabled().Any(m => m.Id == method) || !SwitchMethod(target, method, cancel, origin)) return false;
             Settle(target, cancel);
-            if (Read(target).IdentifiedState == wanted) return true;
-            if ((method.Language & 0x3FF) != 0x04) return false;
+            if (Read(target).IdentifiedState.Meets(wanted)) return true;
+            if (wanted.Mode() == InputState.Unknown) return false;
         }
-        if (wanted == InputState.EnglishKeyboard || wanted.Language() is not null)
+        var mode = wanted.Mode();
+        int? language = wanted.General().Language(); // null for Chinese, where any region will do
+        if (mode == InputState.Unknown || Read(target) is var now && (language is null ? !now.IsChineseLayout : now.Language != language))
         {
-            nint layout = wanted.Language() is { } language ? Layouts().FirstOrDefault(l => (int)(l & 0xFFFF) == language) : FindLayout(chinese: false);
-            return layout != 0 && SwitchLayout(target, layout, cancel, origin);
-        }
-
-        var mode = wanted.General();
-        if (!Read(target).IsChineseLayout)
-        {
-            nint chinese = FindLayout(chinese: true);
-            if (chinese == 0 || !SwitchLayout(target, chinese, cancel, origin)) return false;
+            nint layout = language is not null ? Layouts().FirstOrDefault(l => (int)(l & 0xFFFF) == language) : FindLayout(chinese: mode != InputState.Unknown);
+            if (layout == 0 || !SwitchLayout(target, layout, cancel, origin)) return false;
+            if (mode == InputState.Unknown) return true;
             Settle(target, cancel);
         }
 
@@ -174,7 +182,8 @@ public sealed class ImeController
             if (!Read(target).IdentifiedState.Meets(wanted))
             {
                 if (origin is { IsCurrent: false }) return false;
-                SetMode(target, mode, cancel);
+                if (language is null) SetMode(target, mode, cancel);
+                else SetOtherMode(target, language.Value, mode);
             }
             Thread.Sleep(attempt == 0 ? 15 : 40);
             if (Read(target).IdentifiedState.Meets(wanted))
@@ -218,6 +227,32 @@ public sealed class ImeController
         Control(target, Native.IMC_SETOPENSTATUS, chinese ? 1 : 0);
         if (chinese && kind is not (ImeKind.WeChat or ImeKind.Sogou) && Control(target, Native.IMC_GETCONVERSIONMODE, 0) is nint mode && (mode & Native.IME_CMODE_NATIVE) == 0)
             Control(target, Native.IMC_SETCONVERSIONMODE, mode | Native.IME_CMODE_NATIVE | ChinesePunctuation);
+    }
+
+    /// <summary>Japanese and Korean. A choice between kinds of kana, and between typing by romaji or kana, stays.</summary>
+    private static void SetOtherMode(nint target, int language, InputState wanted)
+    {
+        nint? mode = Control(target, Native.IMC_GETCONVERSIONMODE, 0);
+        foreach (var (command, value) in OtherModeWrites(language, wanted == InputState.Chinese, (int?)mode)) Control(target, command, value);
+    }
+
+    /// <summary>
+    /// What to write, in this order. The previous version of Microsoft's Japanese input method expresses English as
+    /// conversion mode 0 and then closes by itself. When it is closed in any other way it goes on typing letters after
+    /// it is opened, even with its own key, though it reports kana, until the conversion mode has been 0.
+    /// </summary>
+    public static IReadOnlyList<(int Command, int Value)> OtherModeWrites(int language, bool native, int? mode)
+    {
+        bool korean = (language & 0x3FF) == 0x12;
+        (int, int) open = (Native.IMC_SETOPENSTATUS, native ? 1 : 0);
+        if (mode is not { } now) return [open];
+        if (native && !korean)
+            return [(Native.IMC_SETCONVERSIONMODE, 0), open,
+                (Native.IMC_SETCONVERSIONMODE, (now & Native.IME_CMODE_NATIVE) != 0 ? now : now | Native.IME_CMODE_NATIVE | Native.IME_CMODE_FULLSHAPE)];
+        if (!korean) return [(Native.IMC_SETCONVERSIONMODE, 0), open];
+        if (native && (now & Native.IME_CMODE_NATIVE) == 0) return [open, (Native.IMC_SETCONVERSIONMODE, now | Native.IME_CMODE_NATIVE)];
+        if (!native && (now & Native.IME_CMODE_NATIVE) != 0) return [open, (Native.IMC_SETCONVERSIONMODE, now & ~Native.IME_CMODE_NATIVE)];
+        return [open];
     }
 
     /// <summary>Only into the window that has the focus, and never while the user holds a key that would turn it into a shortcut.</summary>
