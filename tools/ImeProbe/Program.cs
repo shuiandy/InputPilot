@@ -8,19 +8,20 @@ using InputPilot.Core.Interop;
 if (InputPilot.Core.Terminal.ConsoleScreens.RunIfRequested(args)) return 0;
 if (args is ["window"]) { EngineProbe.HostWindow(); return 0; }
 if (args is ["restless"]) { EngineProbe.RestlessWindow(); return 0; }
-if (args.Contains("pinyin")) // any part, with Microsoft Pinyin while another Chinese input method is turned on too
+var kinds = new Dictionary<string, ImeKind> { ["pinyin"] = ImeKind.MicrosoftPinyin, ["wetype"] = ImeKind.WeChat, ["sogou"] = ImeKind.Sogou, ["weasel"] = ImeKind.Weasel };
+if (args.FirstOrDefault(kinds.ContainsKey) is { } named) // any part, with this one while another Chinese input method is turned on too
 {
-    args = [.. args.Where(a => a != "pinyin")];
-    if (InputMethods.Choices(0x0804).FirstOrDefault(m => ChineseIme.Classify(m.Id.Clsid) == ImeKind.MicrosoftPinyin) is not { } pinyin)
-    { Console.WriteLine("Turn on Microsoft Pinyin next to another Chinese input method first."); return 2; }
-    Probe.Chinese = InputStates.ForMethod(pinyin.Id, InputState.Chinese);
-    Probe.English = InputStates.ForMethod(pinyin.Id, InputState.English);
+    args = [.. args.Where(a => a != named)];
+    if (InputMethods.Choices(0x0804).FirstOrDefault(m => ChineseIme.Classify(m.Id.Clsid) == kinds[named]) is not { } method)
+    { Console.WriteLine($"Turn on {named} next to another Chinese input method first."); return 2; }
+    Probe.Chinese = InputStates.ForMethod(method.Id, InputState.Chinese);
+    Probe.English = InputStates.ForMethod(method.Id, InputState.English);
 }
 bool features = args is ["features", _], terminalMode = args is ["terminal", _];
 bool claudeMode = args is ["claude", _, ..]; // claude <a folder Claude Code already trusts> [ask]
-bool coldMode = args is ["cold", ..], weChatMode = args is ["wechat", ..];
+bool coldMode = args is ["cold", ..], statesMode = args is ["states"], weChatMode = args is ["wechat", ..];
 bool engineMode = args.Length > 0 && args[0] == "engine";
-int cycles = !features && !terminalMode && !claudeMode && !coldMode && !weChatMode && args.Length > (engineMode ? 1 : 0) ? int.Parse(args[^1]) : 3;
+int cycles = !features && !terminalMode && !claudeMode && !coldMode && !statesMode && !weChatMode && args.Length > (engineMode ? 1 : 0) ? int.Parse(args[^1]) : 3;
 string dir = Directory.CreateTempSubdirectory("inputpilot-probe").FullName;
 Console.OutputEncoding = System.Text.Encoding.UTF8;
 Console.WriteLine($"Chinese IME: {ChineseIme.Current}, zh layout 0x{ImeController.FindLayout(true):X}, en layout 0x{ImeController.FindLayout(false):X}");
@@ -33,6 +34,8 @@ while (Native.IdleMilliseconds() < 15000)
 }
 
 nint original = Native.GetForegroundWindow();
+bool caps = Control.IsKeyLocked(Keys.CapsLock); // with it on every letter arrives as a capital, so turn it off meanwhile
+if (caps) Probe.CapsLock();
 var ime = new ImeController();
 bool allOk = true;
 try
@@ -41,6 +44,7 @@ try
     else if (claudeMode) allOk = ClaudeProbe.Run(dir, args[1], args.Contains("ask"));
     else if (weChatMode) allOk = WeChatProbe.Run(dir);
     else if (coldMode) allOk = Cold();
+    else if (statesMode) allOk = States();
     else if (features) allOk = FeatureProbe.Run(dir, args[1]);
     else if (engineMode) allOk = EngineProbe.Run(dir, cycles, args.Length > 2 ? args[1] : @"C:\Program Files\Google\Chrome\Application\chrome.exe");
     else
@@ -50,7 +54,11 @@ try
         allOk &= Terminal();
     }
 }
-finally { Probe.Focus(original); }
+finally
+{
+    if (caps) Probe.CapsLock();
+    Probe.Focus(original);
+}
 Console.WriteLine(allOk ? "ALL PASS" : "FAILURES");
 return allOk ? 0 : 1;
 
@@ -75,7 +83,7 @@ bool WinForms()
 
 bool Chrome()
 {
-    string? exe = new[] { @"C:\Program Files\Google\Chrome\Application\chrome.exe", @"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe" }.FirstOrDefault(File.Exists);
+    string? exe = new[] { @"C:\Program Files\Google\Chrome\Application\chrome.exe", @"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe", Probe.Edge }.FirstOrDefault(File.Exists);
     if (exe is null) { Console.WriteLine("Chrome: not installed"); return true; }
     string page = Path.Combine(dir, "probe.html");
     File.WriteAllText(page, "<!doctype html><meta charset=utf-8><title>IPP:</title><textarea id=t autofocus style='width:90%;height:80%'></textarea><script>t.oninput=()=>document.title='IPP:'+t.value;t.onkeydown=e=>{if(e.key=='F9'){t.value='';document.title='IPP:'}}</script>");
@@ -141,6 +149,55 @@ bool Cold()
     return ok;
 }
 
+// Every way into each state: from the other mode, from the English keyboard, and after the user pressed Shift.
+bool States()
+{
+    using var host = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, "window") { UseShellExecute = false })!;
+    try
+    {
+        nint w = Probe.WaitWindow(h => Native.WindowText(h).StartsWith("IPW:") && Native.GetWindowThreadProcessId(h, out uint pid) != 0 && pid == host.Id);
+        Thread.Sleep(800);
+        if (!Probe.Focus(w)) { Console.WriteLine("no focus"); return false; }
+        nint target = ImeController.FocusTarget(w);
+        bool TypesChinese()
+        {
+            Probe.Key(0x1B, w); Probe.Key(0x78, w); Thread.Sleep(100);
+            foreach (char c in "NIHAO ") Probe.Key(c, w);
+            Thread.Sleep(300);
+            return Native.WindowText(w)[4..].Any(c => c is >= '\u4E00' and <= '\u9FFF');
+        }
+        ime.Apply(target, Probe.Chinese); Thread.Sleep(1200);
+        bool ok = true;
+        foreach (string way in new[] { "", "Shift", "keyboard", "by hand", "Shift, keyboard" })
+            foreach (var from in new[] { Probe.Chinese, Probe.English })
+                foreach (var wanted in new[] { Probe.Chinese, Probe.English })
+                {
+                    int wrong = 0, misread = 0; const int Rounds = 5;
+                    for (int i = 0; i < Rounds; i++)
+                    {
+                        ime.Apply(target, from); Thread.Sleep(100);
+                        if (way.StartsWith("Shift")) { Probe.Tap(0xA0, w); Thread.Sleep(300); }
+                        if (way.EndsWith("keyboard") || way == "by hand") { ime.Apply(target, InputState.EnglishKeyboard); Thread.Sleep(200); }
+                        if (way == "by hand") // the user picks the Chinese keyboard, the engine only watches
+                        {
+                            ime.Settle(target);
+                            Native.PostMessageW(target, Native.WM_INPUTLANGCHANGEREQUEST, 0, ImeController.FindLayout(true)); Thread.Sleep(300);
+                            ime.Settle(target);
+                            if ((ime.Read(target).State.General() == InputState.Chinese) != TypesChinese()) misread++;
+                        }
+                        bool applied = ime.Apply(target, wanted); Thread.Sleep(100);
+                        if (!applied || TypesChinese() != (wanted == Probe.Chinese)) wrong++;
+                        if ((ime.Read(target).State.General() == InputState.Chinese) != (wanted == Probe.Chinese)) misread++;
+                    }
+                    ok &= wrong + misread == 0;
+                    Console.WriteLine($"  {(wrong + misread == 0 ? "ok  " : "FAIL")} {from.General()}{(way == "" ? "" : ", " + way)} to {wanted.General()}: {wrong} wrong, {misread} misread of {Rounds}");
+                }
+        ime.Apply(target, Probe.Chinese);
+        return ok;
+    }
+    finally { try { host.Kill(); } catch { } }
+}
+
 bool Run(string name, nint hwnd, Func<string> read, Action clear)
 {
     InputState[] sequence = [Probe.Chinese, Probe.English, InputState.EnglishKeyboard, Probe.English, Probe.Chinese, InputState.EnglishKeyboard];
@@ -155,7 +212,7 @@ bool Run(string name, nint hwnd, Func<string> read, Action clear)
             bool applied = ime.Apply(target, wanted);
             times.Add(clock.ElapsedMilliseconds);
             foreach (char c in "NIHAO ") Probe.Key(c, hwnd);
-            Thread.Sleep(200);
+            Thread.Sleep(200 + Probe.Extra);
             string text = read().Trim();
             bool typedChinese = text.Any(c => c >= 0x4E00 && c <= 0x9FFF);
             bool good = applied && text.Length > 0 && typedChinese == (wanted == Probe.Chinese);
@@ -171,6 +228,10 @@ bool Run(string name, nint hwnd, Func<string> read, Action clear)
 
 static class Probe
 {
+    public const string Edge = @"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe";
+    /// <summary>More patience before reading a result, for a slow machine such as Windows Sandbox: IMEPROBE_WAIT in ms.</summary>
+    public static readonly int Extra = int.TryParse(Environment.GetEnvironmentVariable("IMEPROBE_WAIT"), out int ms) ? ms : 0;
+
     /// <summary>What the checks ask for: any Chinese input method, or a certain one.</summary>
     public static InputState Chinese = InputState.Chinese, English = InputState.English;
 
@@ -180,6 +241,14 @@ static class Probe
     [StructLayout(LayoutKind.Sequential)] struct INPUT { public uint type; public Union u; }
     [DllImport("user32.dll")] static extern uint SendInput(uint n, INPUT[] inputs, int size);
     [DllImport("user32.dll")] static extern uint MapVirtualKeyW(uint code, uint type);
+
+    public static void CapsLock()
+    {
+        var down = new INPUT { type = 1 }; down.u.ki = new KEYBDINPUT { vk = 0x14, scan = 0x3A };
+        var up = down; up.u.ki.flags = 2;
+        SendInput(2, [down, up], Marshal.SizeOf<INPUT>());
+        Thread.Sleep(200);
+    }
 
     public static void Key(int vk, nint expected, int pause = 25)
     {

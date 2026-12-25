@@ -15,9 +15,11 @@ public sealed class PunctuationFilter : IDisposable
     private const nint Replayed = 0x49505052; // marks keys that were held back and now take their turn
     private const int CommitMs = 25, CommitTimeoutMs = 300, CommitAttempts = 3, HoldLimitMs = 2000;
     private const ushort Space = 0x20, F24 = 0x87;
-    private const string WeChatCandidates = "WeType.NativeCandidate.Direct2D.v2", WindowsCandidates = "ApplicationFrameWindow";
+    private const string WeChatCandidates = "WeType.NativeCandidate.Direct2D.v2", SogouCandidates = "SoPY_Comp",
+        WeaselCandidates = "WeaselPanel", WindowsCandidates = "ApplicationFrameWindow";
     private const int UnseenMs = 40;     // measured: without it a third of the bursts came out in the wrong order
     private const int SettleMs = 30;     // Microsoft Pinyin hides its window up to 25 ms before the text arrives
+    private const int WeaselGapMs = 60;  // measured in Edge: a letter right behind the character makes it disappear 19 times in 20
     private const uint InputBand = 3;    // the layer Windows shows candidates, emoji panel and touch keyboard in
 
     private readonly PunctuationTracker _tracker = new();
@@ -31,6 +33,7 @@ public sealed class PunctuationFilter : IDisposable
     private sealed record Session(InputTarget Target, ImeKind Kind);
     private sealed record Commit(Session Owner, char Character, bool Shift);
     private Commit? _waiting;
+    private Commit? _pause;    // its character is out, the next key has to wait a moment
     private Session? _active;  // published by the engine, invalidated immediately on focus loss
     private Session? _session; // owns the queue, accessed only on the hook thread
     private MessageThread? _thread;
@@ -79,7 +82,7 @@ public sealed class PunctuationFilter : IDisposable
         var releases = ModifierReleases(_held);
         _held.Clear();
         _swallowed.Clear();
-        (_waiting, _heldReplayed, _replaying) = (null, 0, 0);
+        (_waiting, _heldReplayed, _replaying, _pause) = (null, 0, 0, null);
         _tracker.Reset();
         if (releases.Count > 0) Send(releases);
     }
@@ -98,7 +101,7 @@ public sealed class PunctuationFilter : IDisposable
         return releases;
     }
 
-    private bool Holding => _waiting is not null || _replaying > 0 || _held.Count > 0;
+    private bool Holding => _waiting is not null || _replaying > 0 || _held.Count > 0 || _pause is not null;
 
     /// <summary>Returns true to swallow the key.</summary>
     private bool Handle(bool down, in KeyboardHook.Key key)
@@ -118,6 +121,7 @@ public sealed class PunctuationFilter : IDisposable
             // Never leave the keyboard stuck, whatever went wrong.
             _waiting = null;
             _replaying = 0;
+            _pause = null;
             _thread!.Post(Release);
         }
 
@@ -133,6 +137,7 @@ public sealed class PunctuationFilter : IDisposable
 
         bool shift = Down(0x10);
         bool shown = CandidatesVisible(owner.Kind);
+        _tracker.WindowShowsTips = owner.Kind == ImeKind.Weasel;
         var decision = _tracker.KeyDown((int)vk, shift, Down(0x11) || Down(0x12) || Down(0x5B) || Down(0x5C),
             (GetKeyState(0x14) & 1) != 0, shown, Environment.TickCount64);
         if (decision.Character is not { } character) return false;
@@ -141,7 +146,8 @@ public sealed class PunctuationFilter : IDisposable
             if (!Current(owner) || !Send(CommitKeys(owner.Kind))) return false;
             var pending = _waiting = new Commit(owner, character, shift);
             _holdingSince = Environment.TickCount64;
-            _ = Task.Run(() => WaitForCommit(pending, shown));
+            int attempts = _tracker.StartedDuringTip ? 1 : CommitAttempts;
+            _ = Task.Run(() => WaitForCommit(pending, shown, attempts));
         }
         else if (!Current(owner) || !Send(Character(character, shift))) return false;
         _swallowed.Add(vk);
@@ -149,7 +155,7 @@ public sealed class PunctuationFilter : IDisposable
     }
 
     /// <summary>The IME commits asynchronously; a character sent right behind the space can land in front of the text.</summary>
-    private void WaitForCommit(Commit waiting, bool shown)
+    private void WaitForCommit(Commit waiting, bool shown, int attempts)
     {
         // Typed so fast that the window has not appeared yet: that it is not there says nothing for a while.
         if (!shown) Thread.Sleep(UnseenMs);
@@ -161,7 +167,7 @@ public sealed class PunctuationFilter : IDisposable
                 Thread.Sleep(CommitMs);
                 if (!Current(waiting.Owner)) { Cancel(waiting.Owner); return; }
             } while (CandidatesVisible(waiting.Owner.Kind) && Environment.TickCount64 - start < CommitTimeoutMs);
-            if (!CandidatesVisible(waiting.Owner.Kind) || attempt == CommitAttempts) break;
+            if (!CandidatesVisible(waiting.Owner.Kind) || attempt == attempts) break;
             _thread?.Post(() =>
             {
                 if (ReferenceEquals(_waiting, waiting) && Current(waiting.Owner)) Send(CommitKeys(waiting.Owner.Kind));
@@ -186,7 +192,14 @@ public sealed class PunctuationFilter : IDisposable
         if (!Current(waiting.Owner)) { Cancel(waiting.Owner); return; }
         _waiting = null;
         Send(Character(waiting.Character, waiting.Shift));
-        Release();
+        if (waiting.Owner.Kind != ImeKind.Weasel) { Release(); return; }
+        _pause = waiting;
+        _ = Task.Delay(WeaselGapMs).ContinueWith(_ => _thread?.Post(() =>
+        {
+            if (!ReferenceEquals(_pause, waiting)) return;
+            _pause = null;
+            Release();
+        }));
     }
 
     /// <summary>
@@ -195,7 +208,7 @@ public sealed class PunctuationFilter : IDisposable
     /// </summary>
     private void Release()
     {
-        if (_waiting is not null || _replaying > 0 || _held.Count == 0) return;
+        if (_waiting is not null || _replaying > 0 || _pause is not null || _held.Count == 0) return;
         if (_session is not { } owner || !Current(owner)) { Discard(); return; }
         List<KeyboardHook.INPUT> inputs = [.. _held];
         _held.Clear();
@@ -209,9 +222,13 @@ public sealed class PunctuationFilter : IDisposable
 
     private static bool CandidatesVisible(ImeKind kind)
     {
-        if (kind == ImeKind.WeChat)
+        string? own = kind switch
         {
-            for (nint h = 0; (h = FindWindowExW(0, h, WeChatCandidates, null)) != 0;)
+            ImeKind.WeChat => WeChatCandidates, ImeKind.Sogou => SogouCandidates, ImeKind.Weasel => WeaselCandidates, _ => null,
+        };
+        if (own is not null)
+        {
+            for (nint h = 0; (h = FindWindowExW(0, h, own, null)) != 0;)
                 if (Native.IsWindowVisible(h)) return true;
             return false;
         }

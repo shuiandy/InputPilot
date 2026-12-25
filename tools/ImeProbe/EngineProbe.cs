@@ -115,7 +115,7 @@ static class EngineProbe
             Probe.Key(0x78, hwnd); // F9 clears the box
             Thread.Sleep(80);
             foreach (char c in "NIHAO ") Probe.Key(c, hwnd);
-            Thread.Sleep(250);
+            Thread.Sleep(250 + Probe.Extra);
             string text = Native.WindowText(hwnd)[prefix.Length..].Split([" - ", " \u2014 ", " 和另外", " and 1 more"], StringSplitOptions.None)[0].Trim();
             bool chinese = text.Any(c => c >= 0x4E00 && c <= 0x9FFF);
             Check($"{name} (typed '{text}', status {status?.State}, site {status?.Context.Site})",

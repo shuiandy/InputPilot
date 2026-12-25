@@ -153,6 +153,7 @@ public sealed class SwitchEngine : IDisposable
         }
 
         nint target = ImeController.FocusTarget(context.Window);
+        _ime.Settle(target, _stop.Token);
         long now = Environment.TickCount64;
         bool entered = _policy.IsNewPlace(context, config);
         InputState? wanted = entered ? _policy.Enter(context, config, now) : null;

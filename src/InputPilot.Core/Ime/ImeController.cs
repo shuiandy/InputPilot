@@ -30,10 +30,14 @@ public readonly record struct ImeSnapshot(nint Layout, bool? Open, int? Conversi
             if ((Language & 0x3FF) == 0x09) return InputState.EnglishKeyboard;
             if (!IsChineseLayout) return InputStates.ForLanguage(Language);
             if (Open is null) return InputState.Unknown;
+            // Weasel flips its mode on every change of the open status, so only the conversion mode tells which one is on.
+            if (Kind == ImeKind.Weasel && Conversion is not null)
+                return (Conversion.Value & Native.IME_CMODE_NATIVE) != 0 ? InputState.Chinese : InputState.English;
             if (!Open.Value) return InputState.English;
             // WeChat Input ignores the conversion mode: it can read 0 right after a layout switch
             // while the IME still types Chinese, so only the open status counts.
-            if (Kind == ImeKind.WeChat) return InputState.Chinese;
+            // Sogou does the same after a switch from another keyboard.
+            if (Kind is ImeKind.WeChat or ImeKind.Sogou) return InputState.Chinese;
             if (Conversion is null) return InputState.Unknown;
             return (Conversion.Value & Native.IME_CMODE_NATIVE) != 0 ? InputState.Chinese : InputState.English;
         }
@@ -44,6 +48,8 @@ public readonly record struct ImeSnapshot(nint Layout, bool? Open, int? Conversi
 public sealed class ImeController
 {
     private const uint MessageTimeoutMs = 120;
+    private const int WeaselLoadTries = 12;
+    private readonly HashSet<uint> _awayFromWeasel = []; // threads last seen with another keyboard or input method
     private const int ChinesePunctuation = 0x400; // IME_CMODE_SYMBOL, on in Microsoft Pinyin's own Chinese mode
 
     /// <summary>The window that owns keyboard focus inside the foreground window.</summary>
@@ -80,6 +86,39 @@ public sealed class ImeController
         return Native.GetGUIThreadInfo(thread, ref info) ? info.hwndFocus : 0;
     }
 
+    /// <summary>
+    /// Weasel starts over in Chinese each time it is switched to, but reports whatever was left from before until
+    /// the first key. Two flips of its mode bring the report up to date and leave the mode as it was.
+    /// </summary>
+    public void Settle(nint target, CancellationToken cancel = default)
+    {
+        uint thread = Native.GetWindowThreadProcessId(target, out _);
+        if ((Native.GetKeyboardLayout(thread) & 0x3FF) != 0x04 || ChineseIme.Current != ImeKind.Weasel)
+        {
+            if (_awayFromWeasel.Count > 500) _awayFromWeasel.Clear();
+            _awayFromWeasel.Add(thread);
+            return;
+        }
+        if (!_awayFromWeasel.Remove(thread)) return;
+        // While it is still loading a flip changes nothing, so look for a difference between the two.
+        for (int i = 0; i < WeaselLoadTries && !cancel.IsCancellationRequested; i++)
+        {
+            Flip(target);
+            bool? first = NativeMode(target);
+            Flip(target);
+            if (first is null || NativeMode(target) != first) return;
+            Thread.Sleep(25);
+        }
+    }
+
+    private static void Flip(nint target)
+    {
+        if (Control(target, Native.IMC_GETOPENSTATUS, 0) is { } open) Control(target, Native.IMC_SETOPENSTATUS, open == 0 ? 1 : 0);
+    }
+
+    private static bool? NativeMode(nint target) =>
+        Control(target, Native.IMC_GETCONVERSIONMODE, 0) is { } mode ? (mode & Native.IME_CMODE_NATIVE) != 0 : null;
+
     public ImeSnapshot Read(nint target)
     {
         nint layout = Native.GetKeyboardLayout(Native.GetWindowThreadProcessId(target, out _));
@@ -98,11 +137,13 @@ public sealed class ImeController
     public bool Apply(nint target, InputState wanted, CancellationToken cancel = default, InputTarget? origin = null)
     {
         if (wanted == InputState.Unknown || origin is { IsCurrent: false }) return false;
+        Settle(target, cancel);
         if (Read(target).IdentifiedState.Meets(wanted)) return true;
 
         if (wanted.Method() is { } method)
         {
             if (!InputMethods.Enabled().Any(m => m.Id == method) || !SwitchMethod(target, method, cancel, origin)) return false;
+            Settle(target, cancel);
             if (Read(target).IdentifiedState == wanted) return true;
             if ((method.Language & 0x3FF) != 0x04) return false;
         }
@@ -117,6 +158,7 @@ public sealed class ImeController
         {
             nint chinese = FindLayout(chinese: true);
             if (chinese == 0 || !SwitchLayout(target, chinese, cancel, origin)) return false;
+            Settle(target, cancel);
         }
 
         // A freshly activated IME can overwrite the mode once while it loads, so require it to hold.
@@ -141,12 +183,17 @@ public sealed class ImeController
     {
         // Microsoft Pinyin expresses English through the conversion mode and must stay open. English is exactly 0:
         // with any other bit left on it goes back to Chinese by itself.
-        // WeChat Input keeps the conversion mode constant and uses the open status instead.
+        // WeChat Input keeps the conversion mode constant and uses the open status instead. So does Sogou.
         bool chinese = wanted == InputState.Chinese;
         var kind = ChineseIme.Current;
+        if (kind == ImeKind.Weasel)
+        {
+            if (NativeMode(target) == !chinese) Flip(target);
+            return;
+        }
         if (kind == ImeKind.MicrosoftPinyin && !chinese) { Control(target, Native.IMC_SETCONVERSIONMODE, 0); return; }
         Control(target, Native.IMC_SETOPENSTATUS, chinese ? 1 : 0);
-        if (chinese && kind != ImeKind.WeChat && Control(target, Native.IMC_GETCONVERSIONMODE, 0) is nint mode && (mode & Native.IME_CMODE_NATIVE) == 0)
+        if (chinese && kind is not (ImeKind.WeChat or ImeKind.Sogou) && Control(target, Native.IMC_GETCONVERSIONMODE, 0) is nint mode && (mode & Native.IME_CMODE_NATIVE) == 0)
             Control(target, Native.IMC_SETCONVERSIONMODE, mode | Native.IME_CMODE_NATIVE | ChinesePunctuation);
     }
 
