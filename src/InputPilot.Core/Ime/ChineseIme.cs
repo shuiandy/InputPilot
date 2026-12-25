@@ -12,13 +12,14 @@ public static class ChineseIme
         Baidu = new("170462E1-875A-4DC4-A37D-EB3CEFDE9FEF"), Doubao = new("9D2B2E2B-3C93-4D2F-9D35-6EEB85F0D2B0");
 
     /// <summary>The one in use, or while another keyboard is, the only one there is.</summary>
-    public static ImeKind Current => Find();
-
-    private static ImeKind Find()
+    public static ImeKind Current
     {
-        var chinese = InputMethods.Enabled().Where(m => (m.Id.Language & 0x3FF) == 0x04).ToList();
-        if (chinese.Count < 2) return chinese.Count == 1 ? Classify(chinese[0].Id.Clsid) : ImeKind.Other;
-        return InputMethods.Active() is { } active && (active.Language & 0x3FF) == 0x04 ? Classify(active.Clsid) : ImeKind.Other;
+        get
+        {
+            var chinese = InputMethods.Enabled().Where(m => (m.Id.Language & 0x3FF) == 0x04).ToList();
+            if (chinese.Count < 2) return chinese.Count == 1 ? Classify(chinese[0].Id.Clsid) : ImeKind.Other;
+            return InputMethods.Active() is { } active && (active.Language & 0x3FF) == 0x04 ? Classify(active.Clsid) : ImeKind.Other;
+        }
     }
 
     public static ImeKind Classify(Guid clsid) => clsid == WeChat ? ImeKind.WeChat : clsid == Pinyin ? ImeKind.MicrosoftPinyin

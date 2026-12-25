@@ -32,7 +32,7 @@
                                                ContentAlignment="Vertical" HorizontalContentAlignment="Left">
                             <local:FlowPanel Spacing="8">
                                 <CheckBox MinWidth="0" Margin="0,0,8,0" Content="{local:Text Key=apps.punctuation}" IsChecked="{x:Bind EnglishPunctuation, Mode=TwoWay}" ToolTipService.ToolTip="{local:Text Key=apps.punctuationHint}"/>
-                                <CheckBox MinWidth="0" Margin="0,0,8,0" Content="{local:Text Key=apps.hideIndicator}" IsChecked="{x:Bind HideIndicator, Mode=TwoWay}" ToolTipService.ToolTip="{local:Text Key=apps.hideIndicatorHint}"/>
+                                <CheckBox MinWidth="0" Margin="0,0,8,0" Content="{local:Text Key=apps.hideIndicator}" IsChecked="{x:Bind HideIndicator, Mode=TwoWay}"/>
                                 <ComboBox MinWidth="120" ItemsSource="{x:Bind States}" SelectedIndex="{x:Bind StateIndex, Mode=TwoWay}" AutomationProperties.Name="{x:Bind Title}"/>
                                 <Button Style="{StaticResource SubtleButtonStyle}" Click="Remove_Click" ToolTipService.ToolTip="{local:Text Key=common.deleteRule}" AutomationProperties.Name="{local:Text Key=common.deleteRule}">
                                     <FontIcon Glyph="&#xE74D;" FontSize="16"/>
@@ -45,7 +45,7 @@
             <TextBlock x:Name="Empty" Text="{local:Text Key=common.noRules}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="1,4,0,0"/>
 
             <TextBlock Text="{local:Text Key=apps.others}" Style="{StaticResource SectionTextStyle}"/>
-            <controls:SettingsCard Header="{local:Text Key=apps.default}" Description="{local:Text Key=apps.defaultDetail}">
+            <controls:SettingsCard Header="{local:Text Key=apps.default}">
                 <ComboBox x:Name="DefaultChoice" MinWidth="180" SelectionChanged="Default_Changed" AutomationProperties.Name="{local:Text Key=apps.default}"/>
             </controls:SettingsCard>
         </StackPanel>

@@ -33,7 +33,7 @@ $options = @('-c', 'Release', '-p:SelfContained=true', '-p:WindowsAppSDKSelfCont
 if ($Feed) { $options += "-p:InputPilotUpdateFeed=$Feed" }
 if ($Version) { $options += "-p:Version=$Version" }
 else { $Version = (& dotnet msbuild $project -nologo -getProperty:Version).Trim() }
-if (-not $Out) { $Out = Join-Path $env:USERPROFILE "ClaudeOutputs-local\build\InputPilot-release\$Version" }
+if (-not $Out) { $Out = Join-Path $root "artifacts\release\$Version" }
 New-Item -ItemType Directory -Force $Out | Out-Null
 $Out = (Resolve-Path $Out).Path
 # Its own build folder, so nothing left from a normal build gets into the package.

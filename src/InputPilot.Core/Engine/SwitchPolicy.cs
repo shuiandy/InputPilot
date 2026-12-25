@@ -70,5 +70,4 @@ public sealed class SwitchPolicy
     /// shortcut's own keys a moment later.
     /// </summary>
     public void Choose(InputState state, long now) => (_wanted, _enteredAt) = (state, now);
-
 }

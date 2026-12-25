@@ -1,12 +1,12 @@
 using System.ComponentModel;
 using System.Diagnostics;
-using System.Runtime.InteropServices;
 using InputPilot.Core.Config;
+using InputPilot.Core.Interop;
 using InputPilot.Core.Update;
 
 namespace InputPilot.Services;
 
-public enum UpdateStep { None, Checking, Downloading, Ready, Current, NoAccess, Rejected, Failed, NotSupported }
+public enum UpdateStep { None, Checking, Downloading, Ready, Current, Rejected, Failed, NotSupported }
 
 /// <param name="RolledBack">The version that was installed but did not start, so the previous one was put back.</param>
 public sealed record UpdateStatus(UpdateStep Step, Version? Version = null, Version? RolledBack = null);
@@ -14,7 +14,7 @@ public sealed record UpdateStatus(UpdateStep Step, Version? Version = null, Vers
 /// <summary>Looks for new versions in the background and says when a good moment to install has come.</summary>
 public sealed class Updater
 {
-    private static readonly TimeSpan FirstCheck = TimeSpan.FromMinutes(1), Interval = TimeSpan.FromHours(12), RetryAfter = TimeSpan.FromHours(1);
+    private static readonly TimeSpan FirstCheck = TimeSpan.FromMinutes(1), Interval = TimeSpan.FromHours(12), RetryAfter = TimeSpan.FromHours(1), DownloadLimit = TimeSpan.FromHours(1);
     private const uint IdleMs = 5 * 60_000;
     private readonly ConfigStore _config;
     private readonly Action _install;
@@ -51,7 +51,7 @@ public sealed class Updater
                     next = Environment.TickCount64 + (long)(worked ? Interval : RetryAfter).TotalMilliseconds;
                 }
                 // A version that did not start is only tried again when the user asks for it.
-                if (Status is { Step: UpdateStep.Ready } ready && ready.Version != UpdateInstall.FailedVersion && Idle() >= IdleMs) _install();
+                if (Status is { Step: UpdateStep.Ready } ready && ready.Version != UpdateInstall.FailedVersion && Native.IdleMilliseconds() >= IdleMs) _install();
             }
             await Task.Delay(TimeSpan.FromMinutes(1));
         }
@@ -64,7 +64,7 @@ public sealed class Updater
         {
             if (Status.Step == UpdateStep.Ready) return;
             Set(new(UpdateStep.Checking));
-            var client = new UpdateClient(_http, UpdateClient.Feed, key, UpdateClient.GitHubCliToken);
+            var client = new UpdateClient(_http, UpdateClient.Feed, key, DownloadLimit);
             var version = await client.DownloadAsync(Installed, UpdateInstall.Staging, v => Set(new(UpdateStep.Downloading, v)));
             Set(version is null ? new(UpdateStep.Current) : new(UpdateStep.Ready, version));
         }
@@ -73,7 +73,6 @@ public sealed class Updater
             Log.Write("Update", e);
             Set(new(e switch
             {
-                UpdateAccessException => UpdateStep.NoAccess,
                 InvalidDataException => UpdateStep.Rejected,
                 _ => UpdateStep.Failed,
             }));
@@ -105,13 +104,4 @@ public sealed class Updater
     }
 
     public static Version Short(Version v) => new(v.Major, v.Minor, Math.Max(v.Build, 0));
-
-    private static uint Idle()
-    {
-        var info = new LASTINPUTINFO { cbSize = (uint)Marshal.SizeOf<LASTINPUTINFO>() };
-        return GetLastInputInfo(ref info) ? unchecked((uint)Environment.TickCount - info.dwTime) : 0;
-    }
-
-    [StructLayout(LayoutKind.Sequential)] private struct LASTINPUTINFO { public uint cbSize, dwTime; }
-    [DllImport("user32.dll")] private static extern bool GetLastInputInfo(ref LASTINPUTINFO info);
 }
