@@ -94,6 +94,16 @@ static class EngineProbe
             Probe.Focus(web); Thread.Sleep(400);
             Probe.Chord(0x11, 'L', web);
             Check("address bar", Wait(InputState.EnglishKeyboard) && status!.Context.AddressBar);
+
+            // An address typed into a new window is not a website yet, so its rule must wait until the page is open.
+            store.Update(c => c with { AddressBar = InputState.Unknown });
+            Probe.Chord(0x11, 'N', web);
+            Thread.Sleep(2500);
+            nint blank = Native.GetForegroundWindow();
+            foreach (int key in new[] { '1', '2', '7', 0xBE, '0', 0xBE, '0', 0xBE, '1' }) Probe.Key(key, blank);
+            Thread.Sleep(600);
+            Check($"typed address is not a site (bar {status?.Context.AddressBar}, site {status?.Context.Site})",
+                blank != web && status?.Context is { AddressBar: true, Site: null });
         }
         finally
         {

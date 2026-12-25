@@ -10,7 +10,6 @@ namespace InputPilot.UI;
 
 public sealed partial class TerminalPage : Page
 {
-    private static readonly HashSet<string> Shells = new(StringComparer.OrdinalIgnoreCase) { "pwsh", "powershell", "cmd", "bash", "zsh", "fish", "nu" };
     private readonly ConfigStore _config = App.Current.Config;
     private readonly IReadOnlyList<Core.Ime.InputState> _states = Labels.States;
 
@@ -28,8 +27,7 @@ public sealed partial class TerminalPage : Page
     private void Refresh()
     {
         var rules = _config.Current.Terminal;
-        Rules.ItemsSource = rules.Select(r => new SwitchableRuleItem(r.Program,
-            Shells.Contains(r.Program) ? Texts.Get("terminal.shellDetail") : Texts.Get("terminal.programDetail"), r.State, r.Enabled,
+        Rules.ItemsSource = rules.Select(r => new SwitchableRuleItem(r.Program, "", r.State, r.Enabled,
             s => _config.SetTerminalRule(r.Program, s), on => _config.SetTerminalEnabled(r.Program, on))).ToList();
         Empty.Visibility = rules.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }

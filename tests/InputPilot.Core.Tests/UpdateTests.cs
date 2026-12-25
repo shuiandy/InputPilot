@@ -13,8 +13,8 @@ public sealed class UpdateTests : IDisposable
     private readonly string _dir = Directory.CreateTempSubdirectory("inputpilot-update-").FullName;
     private readonly ECDsa _key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
     private readonly Dictionary<string, byte[]> _files = [];
-    private readonly List<(Uri Url, string? Token)> _requests = [];
-    private string? _requiredToken;
+    private readonly List<Uri> _requests = [];
+    private TimeSpan _limit = TimeSpan.FromMinutes(1);
 
     public void Dispose()
     {
@@ -27,14 +27,23 @@ public sealed class UpdateTests : IDisposable
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel) => Task.FromResult(answer(request));
     }
 
-    private UpdateClient Client(string? token = null) => new(new HttpClient(new Server(request =>
+    private UpdateClient Client() => new(new HttpClient(new Server(request =>
     {
-        string? sent = request.Headers.Authorization?.Parameter;
-        _requests.Add((request.RequestUri!, sent));
-        return sent == _requiredToken && _files.TryGetValue(request.RequestUri!.ToString(), out var body)
-            ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(body) }
+        _requests.Add(request.RequestUri!);
+        return _files.TryGetValue(request.RequestUri!.ToString(), out var body)
+            ? new HttpResponseMessage(HttpStatusCode.OK) { Content = body.Length > 0 ? new ByteArrayContent(body) : new StreamContent(new StalledStream()) }
             : new HttpResponseMessage(HttpStatusCode.NotFound);
-    })), new Uri(Feed), _key.ExportSubjectPublicKeyInfoPem(), () => Task.FromResult(token));
+    })), new Uri(Feed), _key.ExportSubjectPublicKeyInfoPem(), _limit);
+
+    /// <summary>A connection that stays open and sends nothing.</summary>
+    private sealed class StalledStream : MemoryStream
+    {
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancel = default)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(20), cancel);
+            return 0;
+        }
+    }
 
     private static byte[] Zip(string entry = Installer.ExeName)
     {
@@ -56,7 +65,7 @@ public sealed class UpdateTests : IDisposable
         foreach (var (name, body) in assets) _files[assetHost + name] = body;
     }
 
-    private Task<Version?> Download(string current = "1.0.0", string? token = null) => Client(token).DownloadAsync(new Version(current), _dir);
+    private Task<Version?> Download(string current = "1.0.0") => Client().DownloadAsync(new Version(current), _dir);
     private bool Unpacked => File.Exists(Path.Combine(UpdateClient.AppFolder(_dir), Installer.ExeName));
 
     [Fact]
@@ -74,7 +83,7 @@ public sealed class UpdateTests : IDisposable
     {
         Release(version);
         Assert.Null(await Download());
-        Assert.DoesNotContain(_requests, r => r.Url.ToString().EndsWith(".zip"));
+        Assert.DoesNotContain(_requests, r => r.ToString().EndsWith(".zip"));
     }
 
     [Fact]
@@ -123,24 +132,25 @@ public sealed class UpdateTests : IDisposable
     }
 
     [Fact]
-    public async Task The_sign_in_is_used_only_when_needed_and_only_for_the_same_server()
+    public async Task Files_on_another_server_are_not_fetched()
     {
-        Release("1.0.1");
-        await Download(token: "secret");
-        Assert.All(_requests, r => Assert.Null(r.Token));
-
-        _requiredToken = "secret";
-        Assert.Equal(new Version(1, 0, 1), await Download(token: "secret"));
-        await Assert.ThrowsAsync<UpdateAccessException>(() => Download());
-
-        _requests.Clear();
         Release("1.0.1", assetHost: "https://elsewhere.example.com/");
-        await Assert.ThrowsAsync<InvalidDataException>(() => Download(token: "secret"));
-        Assert.All(_requests, r => Assert.Equal("api.example.com", r.Url.Host));
+        await Assert.ThrowsAsync<InvalidDataException>(() => Download());
+        Assert.All(_requests, r => Assert.Equal("api.example.com", r.Host));
     }
 
     [Fact]
-    public async Task No_release_yet_is_not_an_error() => Assert.Null(await Download(token: "secret"));
+    public async Task A_stalled_download_is_given_up()
+    {
+        Release("1.0.1");
+        _files[Api + "InputPilot-1.0.1.zip"] = [];
+        _limit = TimeSpan.FromMilliseconds(300);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Download());
+        Assert.False(Unpacked);
+    }
+
+    [Fact]
+    public async Task No_release_yet_is_not_an_error() => Assert.Null(await Download());
 
     private (Installer Installer, string Target) Installation()
     {

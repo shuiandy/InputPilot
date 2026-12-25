@@ -13,27 +13,22 @@ public sealed partial class SettingsPage : Page
 {
     private readonly ConfigStore _config = App.Current.Config;
     private readonly IReadOnlyList<InputState> _states = Labels.States;
-    private readonly (ShortcutAction Action, string Name, string Detail)[] _actions;
+    private readonly (ShortcutAction Action, string Name)[] _actions;
     private bool _loading;
 
     public SettingsPage()
     {
         InitializeComponent();
-        Version.Text = Texts.Get("settings.version", typeof(App).Assembly.GetName().Version?.ToString(3), $"{File.GetLastWriteTime(typeof(App).Assembly.Location):yyyy-MM-dd HH:mm}");
+        Version.Text = Texts.Get("settings.version", typeof(App).Assembly.GetName().Version?.ToString(3));
         LanguageChoice.ItemsSource = Texts.Available.Select(l => l.Name).Prepend(Texts.Get("settings.languageSystem")).ToList();
         _actions =
         [
-            .. _states.Select(s => ((ShortcutAction)(int)s, Texts.Get("shortcut.switchTo", Labels.Of(s)), s.General() switch
-            {
-                InputState.Chinese => Texts.Get("shortcut.chineseDetail"),
-                InputState.English => Texts.Get("shortcut.englishDetail"),
-                _ => Texts.Get("shortcut.keyboardDetail"),
-            })),
-            (ShortcutAction.Cycle, Texts.Get("shortcut.cycle"), Texts.Get("shortcut.cycleDetail")),
-            (ShortcutAction.ToggleEnabled, Texts.Get("shortcut.toggle"), Texts.Get("shortcut.toggleDetail")),
+            .. _states.Select(s => ((ShortcutAction)(int)s, Texts.Get("shortcut.switchTo", Labels.Of(s)))),
+            (ShortcutAction.Cycle, Texts.Get("shortcut.cycle")),
+            (ShortcutAction.ToggleEnabled, Texts.Get("shortcut.toggle")),
         ];
-        foreach (var (action, name, detail) in _actions)
-            Shortcuts.Children.Add(new SettingsCard { Header = name, Description = detail, Content = new ShortcutBox(action, name) });
+        foreach (var (action, name) in _actions)
+            Shortcuts.Children.Add(new SettingsCard { Header = name, Content = new ShortcutBox(action, name) });
         var hotkeys = App.Current.Hotkeys;
         Loaded += (_, _) => { _config.Changed += OnConfig; hotkeys.Registered += OnConfig; App.Current.Updates.Changed += OnConfig; Refresh(); };
         Unloaded += (_, _) => { _config.Changed -= OnConfig; hotkeys.Registered -= OnConfig; App.Current.Updates.Changed -= OnConfig; };
@@ -59,7 +54,7 @@ public sealed partial class SettingsPage : Page
             string? keys = config.Shortcuts.FirstOrDefault(s => s.Action == _actions[i].Action)?.Keys;
             ((ShortcutBox)card.Content).Show(keys);
             card.Description = keys is not null && App.Current.Hotkeys.Unavailable.Contains(_actions[i].Action)
-                ? Texts.Get("shortcut.taken") : _actions[i].Detail;
+                ? Texts.Get("shortcut.taken") : _actions[i].Action == ShortcutAction.Cycle ? Texts.Get("shortcut.cycleDetail") : null!;
         }
         _loading = false;
     }
@@ -88,7 +83,6 @@ public sealed partial class SettingsPage : Page
             UpdateStep.Downloading => Texts.Get("update.downloading", update.Version),
             UpdateStep.Ready => Texts.Get("update.ready", update.Version),
             UpdateStep.Current => Texts.Get("update.current"),
-            UpdateStep.NoAccess => Texts.Get("update.noAccess"),
             UpdateStep.Rejected => Texts.Get("update.rejected"),
             UpdateStep.Failed => Texts.Get("update.failed"),
             UpdateStep.NotSupported => Texts.Get("update.notSupported"),

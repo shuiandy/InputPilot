@@ -40,6 +40,7 @@ public static class UpdateInstall
         string[] options = args.Contains(Minimized) ? [Minimized] : [];
         try
         {
+            Directory.CreateDirectory(Data); // not there yet on a PC where InputPilot never ran
             Install(options);
             File.Delete(FailedFile);
         }

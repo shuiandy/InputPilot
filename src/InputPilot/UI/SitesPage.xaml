@@ -39,7 +39,7 @@
             <TextBlock x:Name="Empty" Text="{local:Text Key=common.noRules}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="1,4,0,0"/>
 
             <TextBlock Text="{local:Text Key=sites.bar}" Style="{StaticResource SectionTextStyle}"/>
-            <controls:SettingsCard Header="{local:Text Key=sites.barFocus}" Description="{local:Text Key=sites.barDetail}">
+            <controls:SettingsCard Header="{local:Text Key=sites.barFocus}">
                 <ComboBox x:Name="AddressBar" MinWidth="120" SelectionChanged="AddressBar_Changed" AutomationProperties.Name="{local:Text Key=sites.barState}"/>
             </controls:SettingsCard>
         </StackPanel>
