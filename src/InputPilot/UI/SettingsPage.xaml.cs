@@ -54,7 +54,7 @@ public sealed partial class SettingsPage : Page
             string? keys = config.Shortcuts.FirstOrDefault(s => s.Action == _actions[i].Action)?.Keys;
             ((ShortcutBox)card.Content).Show(keys);
             card.Description = keys is not null && App.Current.Hotkeys.Unavailable.Contains(_actions[i].Action)
-                ? Texts.Get("shortcut.taken") : _actions[i].Action == ShortcutAction.Cycle ? Texts.Get("shortcut.cycleDetail") : null;
+                ? Texts.Get("shortcut.taken") : _actions[i].Action == ShortcutAction.Cycle ? Texts.Get("shortcut.cycleDetail") : null!;
         }
         _loading = false;
     }
