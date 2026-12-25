@@ -4,68 +4,68 @@
 
 # InputPilot
 
-Windows 上按程序、网站和终端里的程序自动切换输入法中英文状态。
+Automatically switches to the right input method for every app, website and terminal on Windows.
 
-**简体中文** · [English](README.en.md)
+**English** · [简体中文](README.zh-CN.md)
 
 </div>
 
-![程序页](docs/images/apps-zh.png)
+![Apps page](docs/images/apps-en.png)
 
-写代码时是英文，切到聊天窗口就是中文，不用再按 Shift 试。思路来自 macOS 的 [Input Source Pro](https://github.com/runjuu/InputSourcePro)。
+Set it once for your editor, your chats or a website you visit a lot. After that you can just switch over and start typing, without checking which input method is on. Inspired by [Input Source Pro](https://github.com/runjuu/InputSourcePro) for macOS.
 
-## 功能
+## Features
 
-- **按程序切换**：例如编辑器用英文，聊天软件用中文。没有规则的程序默认恢复上次的状态。
-- **按网站切换**：例如 github.com 用英文。可以带路径、只匹配一个域名或用正则表达式，地址栏可以单独设置。
-- **按终端里的程序切换**：例如在 Windows Terminal 里运行 claude 时用中文，回到命令行用英文，标签和分屏都支持。
-- **不和手动切换抢**：规则只在进入时生效一次，之后你手动切换就保持，离开再回来才重新套用。
-- **英文标点**：可以按程序开启，中文状态下也打出英文标点。
-- **快捷键**：切到指定状态、轮换、暂停或恢复。可以是组合键，也可以单按或双击左右 Ctrl、Shift、Alt。
-- **状态提示**：切换时在光标旁短暂显示当前状态，位置、大小、文字和颜色都能改。
-- **管理员模式**：可选，默认关闭。打开后，规则对以管理员身份运行的窗口也有效。
-- **其他**：同一语言的多个输入法可以分别指定，规则和设置可以导出和导入，界面有简体中文和英文。
+- **By app**: for example English in the editor and Chinese in chat. Apps without a rule go back to the state you last used there.
+- **By website**: for example English on github.com. Rules can include a path, match a single domain or use a regular expression, and the address bar can have a state of its own.
+- **By terminal program**: for example Chinese while claude runs in Windows Terminal and English back at the prompt. Works with tabs and panes.
+- **Leaves manual changes alone**: a rule applies once, when you enter. If you switch by hand after that, it stays until you leave and come back.
+- **English punctuation**: turn it on per app to type English punctuation while in Chinese mode.
+- **Shortcuts**: switch to a state, cycle through states, pause or resume. Use a key combination, or tap or double-tap left or right Ctrl, Shift or Alt.
+- **Indicator**: briefly shows the current state next to the text cursor. Position, size, text and colors can be changed.
+- **Administrator mode**: optional and off by default. When it is on, rules also work in windows that run as administrator.
+- **More**: several input methods of one language can be chosen separately, rules and settings can be exported and imported, and the interface comes in Simplified Chinese and English.
 
-## 安装
+## Install
 
-需要 64 位的 Windows 10 2004 或更新版本，不需要管理员权限（管理员模式除外）。
+Requires 64-bit Windows 10 version 2004 or later. Administrator rights are not needed, except for administrator mode.
 
-在 [Releases](https://github.com/shuiandy/InputPilot/releases/latest) 下载 `InputPilot-Setup-<版本>.exe` 并运行。同一页的 zip 和 `update.json` 是给自动更新用的，不用下载。
+Download `InputPilot-Setup-<version>.exe` from [Releases](https://github.com/shuiandy/InputPilot/releases/latest) and run it. The zip and `update.json` on the same page are for automatic updates, you do not need them.
 
-程序没有购买代码签名证书，Windows 可能提示"Windows 已保护你的电脑"，点"更多信息"再点"仍要运行"。
+The program has no code signing certificate, so Windows may say "Windows protected your PC". Click "More info", then "Run anyway".
 
-之后会自动更新：在后台下载，核对签名后等电脑空闲时安装，新版本启动失败会换回旧版本。可以在设置里关掉。
+After that it updates itself: it downloads new versions in the background, checks their signature, and installs them while the PC is idle. If a new version does not start, the previous one is put back. You can turn this off in the settings.
 
-**卸载**：在 Windows 设置的"已安装的应用"里卸载 InputPilot，会问你要不要同时删除设置和日志。
+**Uninstall**: uninstall InputPilot under "Installed apps" in the Windows settings. It asks whether to delete your settings and logs too.
 
-## 支持的输入法
+## Supported input methods
 
-支持多种中文输入法，包括微信输入法、微软拼音、微软五笔、搜狗、小狼毫（Rime）、百度和豆包。遇到问题请提 [issue](https://github.com/shuiandy/InputPilot/issues)，写上输入法的名称和版本。
+Many Chinese input methods are supported, including WeChat Input, Microsoft Pinyin, Microsoft Wubi, Sogou, Weasel (Rime), Baidu and Doubao. If something does not work, please open an [issue](https://github.com/shuiandy/InputPilot/issues) with the name and version of your input method.
 
-## 隐私
+## Privacy
 
-- 键盘钩子只在用到英文标点、单按修饰键的快捷键或豆包时安装，不记录按键。
-- 网址和终端内容只在本机内存里用来匹配规则，不保存，也不上传。
-- 唯一的联网是到 GitHub 检查和下载更新。
+- A keyboard hook is installed only for English punctuation, single-modifier shortcuts and Doubao. Keys are never recorded.
+- Website addresses and terminal contents are matched against your rules in memory on your PC. They are not saved or uploaded.
+- The only network access is to GitHub, to check for and download updates.
 
-## 已知限制
+## Known limitations
 
-- 以管理员身份运行的窗口不接受普通程序的控制，要在设置里打开管理员模式，规则才对它们有效。
-- WSL 和 SSH 里面的程序认不出来；不支持 VS Code 等内置终端和传统控制台窗口（conhost）。
-- 不支持讯飞输入法，它不报告中英文状态，也不接受切换。
-- 同一语言的多个键盘布局（如美式和 Dvorak）不能分别指定。
+- Windows running as administrator do not accept control from ordinary programs. Turn on administrator mode in the settings to make rules work there.
+- Programs inside WSL and SSH are not recognized. Built-in terminals such as the one in VS Code and classic console windows (conhost) are not supported.
+- iFlytek (讯飞) is not supported: it neither reports its state nor accepts changes.
+- Several keyboard layouts of one language, such as US and Dvorak, cannot be chosen separately.
 
-各输入法的细节和更多限制见[开发文档](docs/development.md#已知限制)。
+The [development notes](docs/development.md) (in Chinese) list more details for each input method.
 
-## 编译
+## Build
 
-需要 Windows 和 .NET 10 SDK。
+Requires Windows and the .NET 10 SDK.
 
-    dotnet build src\InputPilot -c Release   # 输出在 artifacts\
+    dotnet build src\InputPilot -c Release   # output goes to artifacts\
     dotnet test tests\InputPilot.Core.Tests
 
-实现原理、实机测试、发布和添加语言的方法见[开发文档](docs/development.md)。欢迎提 PR。
+The [development notes](docs/development.md) (in Chinese) explain how it works, how to test with real typing, how to release and how to add a language. Pull requests are welcome.
 
-## 许可证
+## License
 
-[MIT](LICENSE)。发布包里的第三方组件见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
+[MIT](LICENSE). See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for the components in the release package.

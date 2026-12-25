@@ -1,6 +1,6 @@
 # InputPilot
 
-Windows 上按程序、网站和终端里的程序自动切换输入法状态。C# / .NET 10 / WinUI 3，不打包。功能见 `README.md`，命令、实现原理和已知限制见 `docs/development.md`，动手前先读。
+Windows 上按程序、网站和终端里的程序自动切换输入法状态。C# / .NET 10 / WinUI 3，不打包。功能见 `README.zh-CN.md`，命令、实现原理和已知限制见 `docs/development.md`，动手前先读。
 
 ## 结构
 
@@ -25,4 +25,4 @@ Windows 上按程序、网站和终端里的程序自动切换输入法状态。
 - 键盘钩子里不能做慢操作，不记录按键内容。
 - `.ps1` 文件只用 ASCII。
 - 界面文字不直接写在代码里：在 `src/InputPilot.Core/Languages/` 的每个 JSON 里各加一条，代码用 `Texts.Get("键")`，XAML 用 `{local:Text Key=键}`。
-- 改 `README.md` 时同时改 `README.en.md`。其他文档用中文。提交信息、PR 标题和 PR 说明用英文。界面文字、文档和提交信息都不用破折号，提交信息不加 AI 署名。
+- `README.md` 是英文，`README.zh-CN.md` 是中文，改一份时同时改另一份。其他文档用中文。提交信息、PR 标题和 PR 说明用英文。界面文字、文档和提交信息都不用破折号，提交信息不加 AI 署名。
