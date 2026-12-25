@@ -204,7 +204,7 @@ static class FeatureProbe
                         foreach (char c in "NIHAO,NIHAO") Probe.Key(Vk(c), w, pause);
                         Probe.Chord([0x10], 0xBF, w);
                         foreach (char c in "NIHAO.") Probe.Key(Vk(c), w, pause);
-                        Thread.Sleep(450);
+                        Thread.Sleep(900);
                         string text = Native.WindowText(w)[4..];
                         if (text != "你好,你好?你好.") wrong.Add(text);
                     }
@@ -273,7 +273,7 @@ static class FeatureProbe
                     foreach (char c in "NIHAO ") Send(c, w);
                     Thread.Sleep(250);
                     string text = Native.WindowText(w)[4..];
-                    Check($"{name}: {status?.State}, typed '{text}'", status?.State == want && text.Length > 0 && text.Any(Han) == (want == InputState.Chinese));
+                    Check($"{name}: {status?.State}, typed '{text}'", status?.State.General() == want && text.Length > 0 && text.Any(Han) == (want == InputState.Chinese));
                 }
 
                 Set((ShortcutAction.Cycle, "RCtrl"), (ShortcutAction.EnglishKeyboard, "LShift x2"));
@@ -300,6 +300,15 @@ static class FeatureProbe
                     Expect($"double Shift cycles, {i}", i % 2 == 0 ? InputState.English : InputState.Chinese, () => { Probe.Tap(LShift, w, 20 + 15 * (i / 2)); Probe.Tap(LShift, w, 20 + 15 * (i / 2)); });
                 Set((ShortcutAction.ToggleEnabled, "LShift x2"));
                 Expect("double Shift for something else keeps the state", InputState.Chinese, () => { Probe.Tap(LShift, w); Probe.Tap(LShift, w); });
+
+                Set();
+                for (int i = 0; i < 3; i++)
+                {
+                    Expect($"shortcut to English, {i}", InputState.English, () => engine.Run(ShortcutAction.English, Environment.TickCount64));
+                    Expect($"then the IME's own Shift, {i}", InputState.Chinese, () => Probe.Tap(LShift, w, 40 + 40 * i));
+                    Expect($"and once more, {i}", InputState.English, () => Probe.Tap(LShift, w, 40 + 40 * i));
+                    Expect($"shortcut to Chinese, {i}", InputState.Chinese, () => engine.Run(ShortcutAction.Chinese, Environment.TickCount64));
+                }
 
                 Probe.Tap(0x14, w); Thread.Sleep(500);
                 bool? first = caps;
@@ -344,7 +353,7 @@ static class FeatureProbe
                     string text = Native.WindowText(w)[4..];
                     bool chinese = want.General() == InputState.Chinese;
                     Check($"{name}: {(status is null ? "" : InputStates.Text(status.State))}, typed '{text}', WeChat candidates {weChatList}",
-                        status?.State == want && text.Length > 0 && text.Any(Han) == chinese && weChatList == (want == wZh));
+                        status?.State.General() == want && text.Length > 0 && text.Any(Han) == chinese && weChatList == (want == wZh));
                 }
                 Action Ask(InputState state) => () => engine.Run((ShortcutAction)(int)state, Environment.TickCount64);
                 Expect("rule for the second one", oZh, () => { });

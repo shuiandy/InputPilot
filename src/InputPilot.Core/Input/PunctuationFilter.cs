@@ -16,10 +16,13 @@ public sealed class PunctuationFilter : IDisposable
     private const int CommitMs = 25, CommitTimeoutMs = 300, CommitAttempts = 3, HoldLimitMs = 2000;
     private const ushort Space = 0x20, F24 = 0x87;
     private const string WeChatCandidates = "WeType.NativeCandidate.Direct2D.v2", SogouCandidates = "SoPY_Comp",
-        WeaselCandidates = "WeaselPanel", WindowsCandidates = "ApplicationFrameWindow";
+        WeaselCandidates = "WeaselPanel", BaiduCandidates = "BAIDU_CLASS_IME_87C946A9-47CC-4068-A02B-9381C1F11B24", WindowsCandidates = "ApplicationFrameWindow";
     private const int UnseenMs = 40;     // measured: without it a third of the bursts came out in the wrong order
     private const int SettleMs = 30;     // Microsoft Pinyin hides its window up to 25 ms before the text arrives
-    private const int WeaselGapMs = 60;  // measured in Edge: a letter right behind the character makes it disappear 19 times in 20
+    // Measured in Edge when a letter follows right behind the character: with Weasel the character disappears
+    // 19 times in 20 and with Baidu 2 times, with Microsoft Pinyin the letter does 17 times.
+    private const int GapMs = 60;
+    private const int ShiftLagMs = 50;
     private const uint InputBand = 3;    // the layer Windows shows candidates, emoji panel and touch keyboard in
 
     private readonly PunctuationTracker _tracker = new();
@@ -36,6 +39,7 @@ public sealed class PunctuationFilter : IDisposable
     private Commit? _pause;    // its character is out, the next key has to wait a moment
     private Session? _active;  // published by the engine, invalidated immediately on focus loss
     private Session? _session; // owns the queue, accessed only on the hook thread
+    private (ushort Vk, bool Down, long At) _lastShift = (0, false, long.MinValue / 2);
     private MessageThread? _thread;
     private KeyboardHook? _hook;
 
@@ -103,8 +107,23 @@ public sealed class PunctuationFilter : IDisposable
 
     private bool Holding => _waiting is not null || _replaying > 0 || _held.Count > 0 || _pause is not null;
 
-    /// <summary>Returns true to swallow the key.</summary>
     private bool Handle(bool down, in KeyboardHook.Key key)
+    {
+        bool swallow = Process(down, key);
+        if (!swallow && key.Vk is (0x10 or 0xA0 or 0xA1)) _lastShift = ((ushort)key.Vk, down, Environment.TickCount64);
+        return swallow;
+    }
+
+    /// <summary>
+    /// Windows may hand the next key to the hook before it has recorded the Shift just let through, so right after
+    /// one its own word counts. Zero when neither Shift key is down.
+    /// </summary>
+    private ushort ShiftDown() => Environment.TickCount64 - _lastShift.At < ShiftLagMs
+        ? _lastShift.Down ? _lastShift.Vk : (ushort)0
+        : Down(0xA1) ? (ushort)0xA1 : Down(0x10) ? (ushort)0xA0 : (ushort)0;
+
+    /// <summary>Returns true to swallow the key.</summary>
+    private bool Process(bool down, in KeyboardHook.Key key)
     {
         if (key.Extra is Own or KeyboardHook.Mask) return false;
         uint vk = key.Vk;
@@ -135,7 +154,7 @@ public sealed class PunctuationFilter : IDisposable
         if (!down) return false;
         _swallowed.Remove(vk); // a press that gets through needs its release too
 
-        bool shift = Down(0x10);
+        bool shift = ShiftDown() != 0;
         bool shown = CandidatesVisible(owner.Kind);
         _tracker.WindowShowsTips = owner.Kind == ImeKind.Weasel;
         var decision = _tracker.KeyDown((int)vk, shift, Down(0x11) || Down(0x12) || Down(0x5B) || Down(0x5C),
@@ -178,11 +197,12 @@ public sealed class PunctuationFilter : IDisposable
     }
 
     /// <summary>Microsoft Pinyin takes Shift+Space for its full-width shortcut, so let go of Shift for a moment.</summary>
-    private static List<KeyboardHook.INPUT> CommitKeys(ImeKind kind)
+    private List<KeyboardHook.INPUT> CommitKeys(ImeKind kind)
     {
         List<KeyboardHook.INPUT> space = [Key(Space, 0x39, 0), Key(Space, 0x39, 2)];
-        if (!Down(0x10) || kind == ImeKind.WeChat) return space;
-        var (vk, scan) = Down(0xA1) ? ((ushort)0xA1, (ushort)0x36) : ((ushort)0xA0, (ushort)0x2A);
+        ushort vk = ShiftDown();
+        if (vk == 0 || kind == ImeKind.WeChat) return space;
+        ushort scan = vk == 0xA1 ? (ushort)0x36 : (ushort)0x2A;
         return [Key(F24, 0x76, 0), Key(F24, 0x76, 2), Key(vk, scan, 2), .. space, Key(vk, scan, 0)]; // F24: not a lone tap
     }
 
@@ -190,11 +210,12 @@ public sealed class PunctuationFilter : IDisposable
     {
         if (!ReferenceEquals(_waiting, waiting)) return;
         if (!Current(waiting.Owner)) { Cancel(waiting.Owner); return; }
+        bool gap = waiting.Owner.Kind is ImeKind.Weasel or ImeKind.Baidu or ImeKind.MicrosoftPinyin;
+        if (gap) _pause = waiting; // set first: the hook runs while SendInput is still working
         _waiting = null;
         Send(Character(waiting.Character, waiting.Shift));
-        if (waiting.Owner.Kind != ImeKind.Weasel) { Release(); return; }
-        _pause = waiting;
-        _ = Task.Delay(WeaselGapMs).ContinueWith(_ => _thread?.Post(() =>
+        if (!gap) { Release(); return; }
+        _ = Task.Delay(GapMs).ContinueWith(_ => _thread?.Post(() =>
         {
             if (!ReferenceEquals(_pause, waiting)) return;
             _pause = null;
@@ -222,13 +243,18 @@ public sealed class PunctuationFilter : IDisposable
 
     private static bool CandidatesVisible(ImeKind kind)
     {
+        // Doubao's status bar has the same class as its candidates and nothing else to tell them apart, so there it
+        // depends on the keys alone.
+        if (kind == ImeKind.Doubao) return false;
         string? own = kind switch
         {
-            ImeKind.WeChat => WeChatCandidates, ImeKind.Sogou => SogouCandidates, ImeKind.Weasel => WeaselCandidates, _ => null,
+            ImeKind.WeChat => WeChatCandidates, ImeKind.Sogou => SogouCandidates, ImeKind.Weasel => WeaselCandidates,
+            ImeKind.Baidu => BaiduCandidates, _ => null,
         };
         if (own is not null)
         {
-            for (nint h = 0; (h = FindWindowExW(0, h, own, null)) != 0;)
+            string? title = kind == ImeKind.Baidu ? "inputBar" : null; // its status bar has the same class
+            for (nint h = 0; (h = FindWindowExW(0, h, own, title)) != 0;)
                 if (Native.IsWindowVisible(h)) return true;
             return false;
         }

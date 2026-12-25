@@ -8,7 +8,8 @@ using InputPilot.Core.Interop;
 if (InputPilot.Core.Terminal.ConsoleScreens.RunIfRequested(args)) return 0;
 if (args is ["window"]) { EngineProbe.HostWindow(); return 0; }
 if (args is ["restless"]) { EngineProbe.RestlessWindow(); return 0; }
-var kinds = new Dictionary<string, ImeKind> { ["pinyin"] = ImeKind.MicrosoftPinyin, ["wetype"] = ImeKind.WeChat, ["sogou"] = ImeKind.Sogou, ["weasel"] = ImeKind.Weasel };
+var kinds = new Dictionary<string, ImeKind> { ["pinyin"] = ImeKind.MicrosoftPinyin, ["wetype"] = ImeKind.WeChat, ["sogou"] = ImeKind.Sogou, ["weasel"] = ImeKind.Weasel,
+    ["baidu"] = ImeKind.Baidu, ["doubao"] = ImeKind.Doubao };
 if (args.FirstOrDefault(kinds.ContainsKey) is { } named) // any part, with this one while another Chinese input method is turned on too
 {
     args = [.. args.Where(a => a != named)];
