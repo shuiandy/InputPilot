@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using InputPilot.Core.Config;
 using InputPilot.Core.Update;
+using Microsoft.Win32;
 
 namespace InputPilot.Services;
 
@@ -86,7 +87,11 @@ public static class UpdateInstall
     public static void ReportStarted()
     {
         if (EventWaitHandle.TryOpenExisting(StartedName, out var started)) using (started) started.Set();
-        if (!Test && string.Equals(Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory), Target, StringComparison.OrdinalIgnoreCase)) Startup.FollowMove();
+        if (Test || !string.Equals(Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory), Target, StringComparison.OrdinalIgnoreCase)) return;
+        Startup.FollowMove();
+        // Written by setup.iss. After an update Windows would otherwise go on showing the version that was set up.
+        using var entry = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\InputPilot_is1", writable: true);
+        entry?.SetValue("DisplayVersion", Updater.Short(typeof(App).Assembly.GetName().Version!).ToString());
     }
 
     public static void Launch(bool minimized)
