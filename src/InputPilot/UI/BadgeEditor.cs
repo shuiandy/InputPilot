@@ -47,8 +47,9 @@ public sealed partial class BadgeEditor : StackPanel
         if (_text.FocusState == FocusState.Unfocused && !_pause.IsEnabled) _text.Text = IndicatorPalette.TextOf(_state, config) ?? "";
         _text.PlaceholderText = Labels.Usual(_state, config.IndicatorContent);
         bool own = IndicatorPalette.HasOwn(_state, config);
+        bool dark = ActualTheme == ElementTheme.Default ? SystemTheme.Dark : ActualTheme == ElementTheme.Dark;
         _look.Show(config);
-        _colors.Show(config, IndicatorPalette.Of(_state, config, SystemTheme.Dark), own);
+        _colors.Show(config, IndicatorPalette.Of(_state, config, dark), own);
         _reset.Visibility = own ? Visibility.Visible : Visibility.Collapsed;
     }
 

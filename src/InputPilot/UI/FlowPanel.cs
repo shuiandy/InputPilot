@@ -26,7 +26,7 @@ public partial class FlowPanel : Panel
         double first = 0;
         if (FirstFieldMinWidth > 0 && double.IsFinite(width))
         {
-            double left = width - Children.Skip(1).Sum(c => c.DesiredSize.Width + Spacing);
+            double left = width - Children.Skip(1).Where(c => c.Visibility != Microsoft.UI.Xaml.Visibility.Collapsed).Sum(c => c.DesiredSize.Width + Spacing);
             first = left >= FirstFieldMinWidth ? left : width;
         }
         double x = 0, y = 0, line = 0, used = 0;

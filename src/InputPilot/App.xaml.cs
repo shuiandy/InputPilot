@@ -22,6 +22,8 @@ public partial class App : Application
     private Indicator? _indicator;
     private TrayIcon? _tray;
     private MainWindow? _window;
+    private volatile EngineStatus? _latestStatus;
+    private bool _quitting;
 
     public App()
     {
@@ -111,7 +113,9 @@ public partial class App : Application
 
     private void OnCapsLock(bool on)
     {
-        if (Config.Current.ShowCapsLock && !HiddenIn(Status)) _indicator?.ShowText(on ? Texts.Get("message.capsOn") : Texts.Get("message.capsOff"));
+        var latest = _latestStatus;
+        bool hidden = latest is not null && Core.Interop.Native.GetForegroundWindow() == latest.Context.Window && HiddenIn(latest);
+        if (Config.Current.ShowCapsLock && !hidden) _indicator?.ShowText(on ? Texts.Get("message.capsOn") : Texts.Get("message.capsOff"));
     }
 
     private bool HiddenIn(EngineStatus? status) => status is not null && Config.Current.App(status.Context.Process)?.HideIndicator == true;
@@ -121,6 +125,7 @@ public partial class App : Application
 
     private void OnStatus(EngineStatus status)
     {
+        _latestStatus = status;
         if (status.State == InputState.Unknown || HiddenIn(status)) _indicator?.Show(null);
         else if (status.Announce) _indicator?.Show(status);
         _ui.TryEnqueue(() => { Status = status; StatusChanged?.Invoke(); });
@@ -144,6 +149,9 @@ public partial class App : Application
 
     public void Quit()
     {
+        if (_quitting) return;
+        _quitting = true;
+        _window?.Close();
         Hotkeys.Dispose();
         _engine?.Dispose();
         _tray?.Dispose();

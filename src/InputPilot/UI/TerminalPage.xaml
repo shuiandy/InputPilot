@@ -12,7 +12,7 @@
 
             <TextBlock Text="{local:Text Key=terminal.add}" Style="{StaticResource SectionTextStyle}"/>
             <local:FlowPanel FirstFieldMinWidth="170">
-                <TextBox x:Name="Program" PlaceholderText="{local:Text Key=terminal.placeholder}" KeyDown="Program_KeyDown" AutomationProperties.Name="{local:Text Key=terminal.program}"/>
+                <TextBox x:Name="Program" PlaceholderText="{local:Text Key=terminal.placeholder}" KeyDown="Program_KeyDown" TextChanged="Program_TextChanged" AutomationProperties.Name="{local:Text Key=terminal.program}"/>
                 <DropDownButton Content="{local:Text Key=terminal.running}">
                     <DropDownButton.Flyout><MenuFlyout x:Name="RunningMenu" Opening="RunningMenu_Opening" Placement="BottomEdgeAlignedRight"/></DropDownButton.Flyout>
                 </DropDownButton>

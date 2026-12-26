@@ -38,7 +38,12 @@ public static class ConsoleScreens
         foreach (uint pid in processes) start.ArgumentList.Add(pid.ToString());
         using var helper = Process.Start(start)!;
         var output = helper.StandardOutput.ReadToEndAsync();
-        if (!output.Wait(1500)) { helper.Kill(); return new Dictionary<uint, string>(); }
+        if (!output.Wait(1500))
+        {
+            try { helper.Kill(); }
+            catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+            return new Dictionary<uint, string>();
+        }
         try { return JsonSerializer.Deserialize<Dictionary<uint, string>>(output.Result) ?? []; }
         catch (JsonException) { return new Dictionary<uint, string>(); } // the copy was ended along with a closing tab
     }
@@ -66,6 +71,7 @@ public static class ConsoleScreens
         {
             if (!GetConsoleScreenBufferInfo(screen, out var info)) return null;
             int width = info.Right - info.Left + 1;
+            if (width <= 0 || info.Bottom < info.Top) return null;
             var line = new char[width];
             var text = new StringBuilder();
             for (int y = info.Top; y <= info.Bottom; y++)

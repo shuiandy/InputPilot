@@ -25,6 +25,7 @@ public static class UpdateInstall
     public static string Staging => AdminMode.Active ? AdminMode.Staging : Path.Combine(Data, "update");
     private static string FailedFile => AdminMode.Active ? AdminMode.FailedFile : Path.Combine(Data, "update-failed.txt");
     private static string Target => AdminMode.Active ? AdminMode.Folder : UserFolder;
+    internal static string UserExe => Path.Combine(UserFolder, Installer.ExeName);
     private static string UserFolder => Test ? Path.Combine(Data, "installed")
         : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "InputPilot");
 

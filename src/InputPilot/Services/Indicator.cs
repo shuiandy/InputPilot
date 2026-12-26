@@ -100,7 +100,8 @@ public sealed class Indicator : Win32Window
         string text = redraw ? badge.Message ?? Labels.Badge(badge.State, config) : "";
         using var icon = redraw && config.IndicatorIcon && badge.Message is null ? MethodIcon.Load(badge.State, IconSize(scale)) : null;
         if (redraw) _size = Measure(text, scale, icon is not null);
-        var at = Place(place.Anchor, place.Position, _size, dpi, Monitor(badge.Window).Work);
+        var at = Place(place.Anchor, place.Position, _size, dpi,
+            place.Position == IndicatorPosition.Mouse ? MonitorAt(place.Anchor.Location).Work : Monitor(badge.Window).Work);
         if (redraw)
         {
             var colors = IndicatorPalette.Of(badge.State, config, dark);
@@ -223,8 +224,16 @@ public sealed class Indicator : Win32Window
         return (Rect(info.rcMonitor), Rect(info.rcWork));
     }
 
+    private static (Rectangle Screen, Rectangle Work) MonitorAt(Point point)
+    {
+        var info = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+        GetMonitorInfoW(MonitorFromPoint(new Native.POINT { X = point.X, Y = point.Y }, 2), ref info);
+        return (Rect(info.rcMonitor), Rect(info.rcWork));
+    }
+
     [StructLayout(LayoutKind.Sequential)] private struct MONITORINFO { public int cbSize; public Native.RECT rcMonitor, rcWork; public uint dwFlags; }
     [DllImport("user32.dll")] private static extern nint MonitorFromWindow(nint hwnd, uint flags);
+    [DllImport("user32.dll")] private static extern nint MonitorFromPoint(Native.POINT pt, uint flags);
     [DllImport("user32.dll")] private static extern bool GetMonitorInfoW(nint monitor, ref MONITORINFO info);
     [DllImport("user32.dll")] private static extern bool GetCursorPos(out Native.POINT point);
     [DllImport("user32.dll")] private static extern bool GetWindowRect(nint hwnd, out Native.RECT rect);

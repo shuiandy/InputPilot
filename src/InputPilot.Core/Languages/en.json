@@ -131,6 +131,7 @@
   "tray.enabled": "Automatic switching",
   "tray.open": "Open settings",
   "tray.exit": "Exit",
+  "tray.tipPaused": "InputPilot (paused)",
 
   "position.caret": "Next to the text cursor",
   "position.mouse": "Next to the mouse",

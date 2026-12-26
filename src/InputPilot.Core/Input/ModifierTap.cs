@@ -54,6 +54,8 @@ public sealed class ModifierTapDetector
     private bool _spoiled = true;
     private long _start, _lastStart, _lastEnd;
 
+    public void Reset() => (_keys, _lastKeys, _spoiled, _start, _lastStart, _lastEnd) = (0, 0, true, 0, 0, 0);
+
     /// <param name="held">Modifiers that are down according to Windows, not counting this event.</param>
     /// <param name="mouse">Whether a mouse button was used since the first key went down.</param>
     public TapEvent? Key(int vk, bool down, Modifiers held, bool mouse, long now)

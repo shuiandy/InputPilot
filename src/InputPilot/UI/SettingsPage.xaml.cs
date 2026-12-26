@@ -124,21 +124,29 @@ public sealed partial class SettingsPage : Page
 
     private async void Export_Click(object sender, RoutedEventArgs e)
     {
-        var picker = new FileSavePicker(XamlRoot.ContentIslandEnvironment.AppWindowId) { SuggestedFileName = $"InputPilot-{DateTime.Now:yyyy-MM-dd}", DefaultFileExtension = ".json" };
-        picker.FileTypeChoices.Add(Texts.Get("settings.fileType"), [".json"]);
-        if (await picker.PickSaveFileAsync() is { } file)
-            Report(() => { _config.Export(file.Path); return true; }, Texts.Get("settings.exported", file.Path), "");
+        try
+        {
+            var picker = new FileSavePicker(XamlRoot.ContentIslandEnvironment.AppWindowId) { SuggestedFileName = $"InputPilot-{DateTime.Now:yyyy-MM-dd}", DefaultFileExtension = ".json" };
+            picker.FileTypeChoices.Add(Texts.Get("settings.fileType"), [".json"]);
+            if (await picker.PickSaveFileAsync() is { } file)
+                Report(() => { _config.Export(file.Path); return true; }, Texts.Get("settings.exported", file.Path), "");
+        }
+        catch (Exception ex) { Log.Write("UI", ex); }
     }
 
     private async void Import_Click(object sender, RoutedEventArgs e)
     {
-        var picker = new FileOpenPicker(XamlRoot.ContentIslandEnvironment.AppWindowId) { FileTypeFilter = { ".json" } };
-        if (await picker.PickSingleFileAsync() is { } file)
+        try
         {
-            string? field = null;
-            Report(() => _config.Import(file.Path, out field), Texts.Get("settings.imported"), Texts.Get("settings.importInvalid"));
-            if (!string.IsNullOrEmpty(field)) BackupResult.Message += " " + Texts.Get("settings.importField", field);
+            var picker = new FileOpenPicker(XamlRoot.ContentIslandEnvironment.AppWindowId) { FileTypeFilter = { ".json" } };
+            if (await picker.PickSingleFileAsync() is { } file)
+            {
+                string? field = null;
+                Report(() => _config.Import(file.Path, out field), Texts.Get("settings.imported"), Texts.Get("settings.importInvalid"));
+                if (!string.IsNullOrEmpty(field)) BackupResult.Message += " " + Texts.Get("settings.importField", field);
+            }
         }
+        catch (Exception ex) { Log.Write("UI", ex); }
     }
 
     private void Report(Func<bool> work, string success, string refused)

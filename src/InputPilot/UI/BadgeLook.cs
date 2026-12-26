@@ -22,6 +22,7 @@ public sealed partial class BadgeLook : UserControl
     {
         _state = state;
         VerticalAlignment = VerticalAlignment.Center;
+        Unloaded += (_, _) => { _icon?.Dispose(); _icon = null; };
         Content = _badge = new Border
         {
             CornerRadius = new CornerRadius(6), BorderThickness = new Thickness(1), MinWidth = 26, Height = 26, Padding = new Thickness(6, 0, 6, 0),
@@ -32,8 +33,10 @@ public sealed partial class BadgeLook : UserControl
     /// <param name="colors">Null shows those from the settings.</param>
     public void Show(AppConfig config, BadgeColors? colors = null)
     {
-        var (back, ink) = colors ?? IndicatorPalette.Of(_state, config, SystemTheme.Dark);
-        _icon = config.IndicatorIcon ? _icon ?? MethodIcon.Load(_state, 48) : null;
+        bool dark = ActualTheme == ElementTheme.Default ? SystemTheme.Dark : ActualTheme == ElementTheme.Dark;
+        var (back, ink) = colors ?? IndicatorPalette.Of(_state, config, dark);
+        if (!config.IndicatorIcon) { _icon?.Dispose(); _icon = null; }
+        else _icon ??= MethodIcon.Load(_state, 48);
         using var tinted = _icon is not null && config.IndicatorIconTinted ? MethodIcon.Tinted(_icon, ink) : null;
         _image.Source = _icon is null ? null : ImageOf(tinted ?? _icon);
         _image.Visibility = _icon is null ? Visibility.Collapsed : Visibility.Visible;

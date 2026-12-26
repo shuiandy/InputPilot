@@ -22,8 +22,14 @@ public static class SiteMatcher
     public static string Host(string site) => site.Split(['/', '?'], 2)[0];
 
     /// <summary>Cleans up what a user types into the rule box, e.g. a pasted URL or "*.example.com".</summary>
-    public static string? NormalizePattern(string? text) =>
-        Normalize(text?.Trim().Replace("*.", "", StringComparison.Ordinal));
+    public static string? NormalizePattern(string? text)
+    {
+        text = text?.Trim();
+        if (text is null) return null;
+        // Only in front of the host: a path may contain the same characters.
+        int scheme = text.IndexOf("://", StringComparison.Ordinal), host = scheme < 0 ? 0 : scheme + 3;
+        return Normalize(string.CompareOrdinal(text, host, "*.", 0, 2) == 0 ? text.Remove(host, 2) : text);
+    }
 
     /// <summary>
     /// The first matching expression wins, then the most specific rule: longest host, longest path, and one

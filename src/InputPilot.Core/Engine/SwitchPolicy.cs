@@ -16,6 +16,7 @@ public sealed class SwitchPolicy
     private Place? _place;
     private InputState? _wanted;
     private long _enteredAt;
+    private bool _fromShortcut;
 
     // Only changes affecting the current decision count as re-entry.
     private readonly record struct Place(nint Window, string Key, InputState? Rule, InputState? Fallback,
@@ -37,6 +38,7 @@ public sealed class SwitchPolicy
         var place = Place.Resolve(context, config);
         _place = place;
         _enteredAt = now;
+        _fromShortcut = false;
         if (place.Rule is { } rule)
         {
             _last.Remove(place.Key);
@@ -55,7 +57,7 @@ public sealed class SwitchPolicy
     {
         if (_place is not { } place || state == InputState.Unknown) return null;
         var actual = identified ?? state;
-        if (_wanted is { } wanted && !actual.Meets(wanted) && now - _enteredAt < SettleMs) return wanted;
+        if (_wanted is { } wanted && (place.Enabled || _fromShortcut) && !actual.Meets(wanted) && now - _enteredAt < SettleMs) return wanted;
         if (place.Rule is not { } rule) _last[place.Key] = state;
         else if (place.RestoreManual && place.Enabled)
         {
@@ -69,5 +71,5 @@ public sealed class SwitchPolicy
     /// The user asked for a state by shortcut. It settles like a rule does, because the IME may react to the
     /// shortcut's own keys a moment later.
     /// </summary>
-    public void Choose(InputState state, long now) => (_wanted, _enteredAt) = (state, now);
+    public void Choose(InputState state, long now) => (_wanted, _enteredAt, _fromShortcut) = (state, now, true);
 }

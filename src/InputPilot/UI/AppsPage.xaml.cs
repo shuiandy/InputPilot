@@ -19,13 +19,13 @@ public sealed partial class AppsPage : Page
     public AppsPage()
     {
         InitializeComponent();
-        Loaded += (_, _) => { _config.Changed += OnConfig; App.Current.StatusChanged += Refresh; Refresh(); };
-        Unloaded += (_, _) => { _config.Changed -= OnConfig; App.Current.StatusChanged -= Refresh; };
+        Loaded += (_, _) => { _config.Changed += OnConfig; App.Current.StatusChanged += RefreshCurrent; RefreshConfig(); };
+        Unloaded += (_, _) => { _config.Changed -= OnConfig; App.Current.StatusChanged -= RefreshCurrent; };
     }
 
-    private void OnConfig() => DispatcherQueue.TryEnqueue(Refresh);
+    private void OnConfig() => DispatcherQueue.TryEnqueue(RefreshConfig);
 
-    private void Refresh()
+    private void RefreshConfig()
     {
         _loading = true;
         var config = _config.Current;
@@ -34,27 +34,39 @@ public sealed partial class AppsPage : Page
         DefaultChoice.ItemsSource = (string[])[Texts.Get("apps.restoreLast"), Texts.Get("apps.keep"), .. Labels.Names(_defaultStates)];
         DefaultChoice.SelectedIndex = config.DefaultState is { } fixedState ? 2 + _defaultStates.ToList().IndexOf(fixedState)
             : config.Default == DefaultAction.RestoreLast ? 0 : 1;
-        var paths = RunningPrograms().ToDictionary(p => p.Process, p => p.Path, StringComparer.OrdinalIgnoreCase);
+        var paths = RunningProgramPaths();
         Rules.ItemsSource = config.Apps.Select(r => new AppRuleItem(r, _config) { Icon = ProgramIcon.Create(paths.GetValueOrDefault(r.Process)) }).ToList();
         Empty.Visibility = config.Apps.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-
-        var status = App.Current.Status;
-        CurrentState.IsEnabled = CurrentPunctuation.IsEnabled = status is not null;
-        if (status is not null)
-        {
-            var context = status.Context;
-            CurrentCard.Header = Labels.ProgramName(context.ProcessPath, context.Process);
-            CurrentCard.Description = status.Controllable
-                ? Texts.Get("apps.status", context.Process, Labels.Of(status.State))
-                : AdminMode.Active ? Texts.Get("apps.noAnswerAdmin", context.Process) : Texts.Get("apps.noAnswer", context.Process);
-            CurrentCard.HeaderIcon = ProgramIcon.Create(context.ProcessPath);
-            var rule = config.App(context.Process);
-            CurrentPunctuation.IsChecked = rule?.EnglishPunctuation == true;
-            _currentStates = Labels.StatesWith(rule?.State ?? Core.Ime.InputState.Unknown, optional: true);
-            CurrentState.ItemsSource = Labels.Names(_currentStates);
-            CurrentState.SelectedIndex = rule is null ? -1 : _currentStates.ToList().IndexOf(rule.State);
-        }
         _loading = false;
+        RefreshCurrent();
+    }
+
+    private void RefreshCurrent()
+    {
+        bool wasLoading = _loading;
+        _loading = true;
+        try
+        {
+            var config = _config.Current;
+            var status = App.Current.Status;
+            CurrentState.IsEnabled = CurrentPunctuation.IsEnabled = CurrentHideIndicator.IsEnabled = status is not null;
+            if (status is not null)
+            {
+                var context = status.Context;
+                CurrentCard.Header = Labels.ProgramName(context.ProcessPath, context.Process);
+                CurrentCard.Description = status.Controllable
+                    ? Texts.Get("apps.status", context.Process, Labels.Of(status.State))
+                    : AdminMode.Active ? Texts.Get("apps.noAnswerAdmin", context.Process) : Texts.Get("apps.noAnswer", context.Process);
+                CurrentCard.HeaderIcon = ProgramIcon.Create(context.ProcessPath);
+                var rule = config.App(context.Process);
+                CurrentPunctuation.IsChecked = rule?.EnglishPunctuation == true;
+                CurrentHideIndicator.IsChecked = rule?.HideIndicator == true;
+                _currentStates = Labels.StatesWith(rule?.State ?? Core.Ime.InputState.Unknown, optional: true);
+                CurrentState.ItemsSource = Labels.Names(_currentStates);
+                CurrentState.SelectedIndex = rule is null ? -1 : _currentStates.ToList().IndexOf(rule.State);
+            }
+        }
+        finally { _loading = wasLoading; }
     }
 
     private void CurrentState_Changed(object sender, SelectionChangedEventArgs e)
@@ -67,6 +79,12 @@ public sealed partial class AppsPage : Page
     {
         if (App.Current.Status?.Context is { } context)
             _config.SetAppPunctuation(context.Process, Labels.ProgramName(context.ProcessPath, context.Process), CurrentPunctuation.IsChecked == true);
+    }
+
+    private void CurrentHideIndicator_Click(object sender, RoutedEventArgs e)
+    {
+        if (App.Current.Status?.Context is { } context)
+            _config.SetAppIndicator(context.Process, Labels.ProgramName(context.ProcessPath, context.Process), CurrentHideIndicator.IsChecked == true);
     }
 
     private void Default_Changed(object sender, SelectionChangedEventArgs e)
@@ -90,7 +108,7 @@ public sealed partial class AppsPage : Page
             item.Click += (_, _) => Add(process, name);
             AddMenu.Items.Add(item);
         }
-        AddMenu.Items.Add(new MenuFlyoutSeparator());
+        if (AddMenu.Items.Count > 0) AddMenu.Items.Add(new MenuFlyoutSeparator());
         var browse = new MenuFlyoutItem { Text = Texts.Get("apps.browse") };
         browse.Click += Browse_Click;
         AddMenu.Items.Add(browse);
@@ -100,12 +118,16 @@ public sealed partial class AppsPage : Page
 
     private async void Browse_Click(object sender, RoutedEventArgs e)
     {
-        var picker = new FileOpenPicker(XamlRoot.ContentIslandEnvironment.AppWindowId) { FileTypeFilter = { ".exe" } };
-        if (await picker.PickSingleFileAsync() is { } file)
-            Add(Path.GetFileName(file.Path), Labels.ProgramName(file.Path, Path.GetFileName(file.Path)));
+        try
+        {
+            var picker = new FileOpenPicker(XamlRoot.ContentIslandEnvironment.AppWindowId) { FileTypeFilter = { ".exe" } };
+            if (await picker.PickSingleFileAsync() is { } file)
+                Add(Path.GetFileName(file.Path), Labels.ProgramName(file.Path, Path.GetFileName(file.Path)));
+        }
+        catch (Exception ex) { Log.Write("UI", ex); }
     }
 
-    private static List<(string Process, string Path)> RunningPrograms()
+    private static Dictionary<string, string> RunningProgramPaths()
     {
         var resolver = new ContextResolver(browser: null);
         var found = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -118,6 +140,9 @@ public sealed partial class AppsPage : Page
                 found.TryAdd(context.Process, path);
             return true;
         }, 0);
-        return [.. found.Select(p => (p.Key, p.Value)).OrderBy(p => Labels.ProgramName(p.Value, p.Key), StringComparer.CurrentCultureIgnoreCase)];
+        return found;
     }
+
+    private static List<(string Process, string Path)> RunningPrograms() =>
+        [.. RunningProgramPaths().Select(p => (p.Key, p.Value)).OrderBy(p => Labels.ProgramName(p.Value, p.Key), StringComparer.CurrentCultureIgnoreCase)];
 }
