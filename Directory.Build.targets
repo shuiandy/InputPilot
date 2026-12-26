@@ -1,0 +1,13 @@
+<Project>
+  <!--
+    Keeps the folders of the build PC, and with them the user name, out of released files and error logs.
+    This is here and not in Directory.Build.props because NuGetPackageRoot is not known there yet.
+    Source Link and embedded generated sources would bring the folders back. The tests find the sources through their real path.
+  -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release' and '$(MSBuildProjectName)' != 'InputPilot.Core.Tests'">
+    <PathMap>$(InputPilotBuildRoot)=/build/,$(MSBuildThisFileDirectory)=/src/</PathMap>
+    <PathMap Condition="'$(NuGetPackageRoot)' != ''">$(PathMap),$(NuGetPackageRoot)=/nuget/</PathMap>
+    <EnableSourceLink>false</EnableSourceLink>
+    <EmbedUntrackedSources>false</EmbedUntrackedSources>
+  </PropertyGroup>
+</Project>

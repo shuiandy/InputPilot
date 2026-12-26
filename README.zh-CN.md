@@ -34,6 +34,8 @@
 
 程序没有购买代码签名证书，Windows 可能提示"Windows 已保护你的电脑"，点"更多信息"再点"仍要运行"。
 
+开着[智能应用控制](https://support.microsoft.com/en-us/windows/security/threat-malware-protection/smart-app-control-frequently-asked-questions)的 Windows 11 电脑可能会因此拦下 InputPilot，Windows 不能只为某一个程序放行。
+
 之后会自动更新：在后台下载，核对签名后等电脑空闲时安装，新版本启动失败会换回旧版本。可以在设置里关掉。
 
 **卸载**：在 Windows 设置的"已安装的应用"里卸载 InputPilot，会问你要不要同时删除设置和日志。

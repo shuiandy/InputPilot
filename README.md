@@ -34,6 +34,8 @@ Download `InputPilot-Setup-<version>.exe` from [Releases](https://github.com/shu
 
 The program has no code signing certificate, so Windows may say "Windows protected your PC". Click "More info", then "Run anyway".
 
+On Windows 11 PCs where [Smart App Control](https://support.microsoft.com/en-us/windows/security/threat-malware-protection/smart-app-control-frequently-asked-questions) is turned on, InputPilot may be blocked for the same reason. Windows does not let you make an exception for a single program.
+
 After that it updates itself: it downloads new versions in the background, checks their signature, and installs them while the PC is idle. If a new version does not start, the previous one is put back. You can turn this off in the settings.
 
 **Uninstall**: uninstall InputPilot under "Installed apps" in the Windows settings. It asks whether to delete your settings and logs too.

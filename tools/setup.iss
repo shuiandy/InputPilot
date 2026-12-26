@@ -49,6 +49,8 @@ en.DeleteData=Also delete the settings and logs of InputPilot?
 zh.DeleteData=同时删除 InputPilot 的设置和日志吗？
 en.AdminLeft=InputPilot runs in administrator mode. Allow the change when Windows asks, so that this part can be removed too.
 zh.AdminLeft=InputPilot 开着管理员模式。请在 Windows 询问时允许更改，这样才能把这部分也删除。
+en.StillRunning=InputPilot is still running. Right-click its tray icon and exit it, then run this setup again.
+zh.StillRunning=InputPilot 还在运行。请右键点它的托盘图标并退出，然后重新运行安装程序。
 en.InUse=Files of InputPilot are in use. Close the programs that use them and try again.%n%n%1
 zh.InUse=InputPilot 的文件正在使用中。请关闭占用它们的程序，然后重试。%n%n%1
 
@@ -141,7 +143,7 @@ function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   Result := '';
   if not Stop then
-    Result := FmtMessage(SetupMessage(msgSetupAppRunningError), ['InputPilot'])
+    Result := CustomMessage('StillRunning')
   else if DirExists(Target) then begin
     DelTree(Target + '.old', True, True, True);
     Moved := Move(Target, Target + '.old');

@@ -30,6 +30,7 @@
 
 - `InputPilot-Setup-<版本>.exe` 给用户第一次安装，也能盖在旧版本上装，脚本是 `tools\setup.iss`。它装到固定的目录，因为自动更新会整个替换这个目录；卸载程序因此放在旁边的 `InputPilot.setup`。
 - 安装和卸载前通过事件 `InputPilot.Exit` 让正在运行的程序退出。更早的版本不认识这个事件，会提示用户自己退出。
+- Release 编译用 `PathMap` 把源码和编译目录换成 `/src/` 和 `/build/`，否则发布的文件和错误日志会带上维护者的用户名，见 `Directory.Build.targets`。
 - "已安装的应用"里显示的版本号由程序启动时更新，见 `UpdateInstall.ReportStarted`。
 - 自动更新不用安装包，由 zip 里的 `InputPilot.exe --install` 完成，也可以解压后手动运行。
 
