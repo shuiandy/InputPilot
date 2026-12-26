@@ -12,7 +12,7 @@
 
             <TextBlock Text="{local:Text Key=sites.add}" Style="{StaticResource SectionTextStyle}"/>
             <local:FlowPanel FirstFieldMinWidth="170">
-                <TextBox x:Name="Pattern" PlaceholderText="{local:Text Key=sites.placeholder}" KeyDown="Pattern_KeyDown" AutomationProperties.Name="{local:Text Key=sites.address}"/>
+                <TextBox x:Name="Pattern" PlaceholderText="{local:Text Key=sites.placeholder}" KeyDown="Pattern_KeyDown" TextChanged="Pattern_TextChanged" AutomationProperties.Name="{local:Text Key=sites.address}"/>
                 <ComboBox x:Name="NewKind" SelectionChanged="NewKind_Changed" AutomationProperties.Name="{local:Text Key=sites.kind}"/>
                 <ComboBox x:Name="NewState" MinWidth="120" AutomationProperties.Name="{local:Text Key=common.inputState}"/>
                 <Button Content="{local:Text Key=common.add}" Style="{StaticResource AccentButtonStyle}" Click="Add_Click"/>

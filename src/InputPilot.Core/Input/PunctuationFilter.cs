@@ -49,7 +49,7 @@ public sealed class PunctuationFilter : IDisposable
     public void SetTarget(InputTarget target, ImeKind kind)
     {
         if (Volatile.Read(ref _active) is { } current && current.Target == target && current.Kind == kind) return;
-        _thread ??= new MessageThread("InputPilot.Punctuation", onError: _onError);
+        _thread ??= new MessageThread("InputPilot.Punctuation", onError: _onError, onExit: () => { Discard(); _hook?.Dispose(); _hook = null; });
         if (!target.IsCurrent) return;
         Volatile.Write(ref _active, new Session(target, kind));
         _thread.Post(Update);
@@ -176,24 +176,35 @@ public sealed class PunctuationFilter : IDisposable
     /// <summary>The IME commits asynchronously; a character sent right behind the space can land in front of the text.</summary>
     private void WaitForCommit(Commit waiting, bool shown, int attempts)
     {
-        // Typed so fast that the window has not appeared yet: that it is not there says nothing for a while.
-        if (!shown) Thread.Sleep(UnseenMs);
-        for (int attempt = 1; ; attempt++)
+        try
         {
-            long start = Environment.TickCount64;
-            do
+            // Typed so fast that the window has not appeared yet: that it is not there says nothing for a while.
+            if (!shown) Thread.Sleep(UnseenMs);
+            for (int attempt = 1; ; attempt++)
             {
-                Thread.Sleep(CommitMs);
-                if (!Current(waiting.Owner)) { Cancel(waiting.Owner); return; }
-            } while (CandidatesVisible(waiting.Owner.Kind) && Environment.TickCount64 - start < CommitTimeoutMs);
-            if (!CandidatesVisible(waiting.Owner.Kind) || attempt == attempts) break;
+                long start = Environment.TickCount64;
+                do
+                {
+                    Thread.Sleep(CommitMs);
+                    if (!Current(waiting.Owner)) { Cancel(waiting.Owner); return; }
+                } while (CandidatesVisible(waiting.Owner.Kind) && Environment.TickCount64 - start < CommitTimeoutMs);
+                if (!CandidatesVisible(waiting.Owner.Kind) || attempt == attempts) break;
+                _thread?.Post(() =>
+                {
+                    if (ReferenceEquals(_waiting, waiting) && Current(waiting.Owner)) Send(CommitKeys(waiting.Owner.Kind));
+                });
+            }
+            if (waiting.Owner.Kind != ImeKind.WeChat) Thread.Sleep(SettleMs);
+            _thread?.Post(() => Finish(waiting));
+        }
+        catch (Exception e)
+        {
+            _onError?.Invoke(e);
             _thread?.Post(() =>
             {
-                if (ReferenceEquals(_waiting, waiting) && Current(waiting.Owner)) Send(CommitKeys(waiting.Owner.Kind));
+                if (ReferenceEquals(_waiting, waiting)) { _waiting = null; Release(); }
             });
         }
-        if (waiting.Owner.Kind != ImeKind.WeChat) Thread.Sleep(SettleMs);
-        _thread?.Post(() => Finish(waiting));
     }
 
     /// <summary>Microsoft Pinyin takes Shift+Space for its full-width shortcut, so let go of Shift for a moment.</summary>
@@ -215,12 +226,26 @@ public sealed class PunctuationFilter : IDisposable
         _waiting = null;
         Send(Character(waiting.Character, waiting.Shift));
         if (!gap) { Release(); return; }
-        _ = Task.Delay(GapMs).ContinueWith(_ => _thread?.Post(() =>
+        _ = Task.Delay(GapMs).ContinueWith(_ =>
         {
-            if (!ReferenceEquals(_pause, waiting)) return;
-            _pause = null;
-            Release();
-        }));
+            try
+            {
+                _thread?.Post(() =>
+                {
+                    if (!ReferenceEquals(_pause, waiting)) return;
+                    _pause = null;
+                    Release();
+                });
+            }
+            catch (Exception e)
+            {
+                _onError?.Invoke(e);
+                _thread?.Post(() =>
+                {
+                    if (ReferenceEquals(_pause, waiting)) { _pause = null; Release(); }
+                });
+            }
+        });
     }
 
     /// <summary>
@@ -236,7 +261,12 @@ public sealed class PunctuationFilter : IDisposable
         _heldReplayed = 0;
         _holdingSince = Environment.TickCount64;
         _replaying = inputs.Count; // set first: the hook runs while SendInput is still working
-        if (!Send(inputs)) _replaying = 0;
+        int sent = KeyboardHook.SendCount(inputs);
+        if (sent < inputs.Count)
+        {
+            _replaying = Math.Max(0, _replaying - (inputs.Count - sent));
+            if (_replaying == 0 && _held.Count > 0) _thread!.Post(Release);
+        }
     }
 
     private static bool Down(int vk) => GetAsyncKeyState(vk) < 0;

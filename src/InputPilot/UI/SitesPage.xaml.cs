@@ -50,8 +50,15 @@ public sealed partial class SitesPage : Page
         _ => rule.Pattern.Contains('/') ? Texts.Get("sites.path") : Texts.Get("sites.withSubdomains"),
     };
 
-    private void NewKind_Changed(object sender, SelectionChangedEventArgs e) => Pattern.PlaceholderText =
-        NewKind.SelectedIndex == (int)SiteRuleKind.Regex ? Texts.Get("sites.regexPlaceholder", @"^mail\.google\.com/.*compose") : Texts.Get("sites.placeholder");
+    private void NewKind_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        Pattern.PlaceholderText = NewKind.SelectedIndex == (int)SiteRuleKind.Regex
+            ? Texts.Get("sites.regexPlaceholder", @"^mail\.google\.com/.*compose")
+            : Texts.Get("sites.placeholder");
+        Error.Visibility = Visibility.Collapsed;
+    }
+
+    private void Pattern_TextChanged(object sender, TextChangedEventArgs e) => Error.Visibility = Visibility.Collapsed;
 
     private void Add_Click(object sender, RoutedEventArgs e) => Add();
     private void Pattern_KeyDown(object sender, KeyRoutedEventArgs e) { if (e.Key == Windows.System.VirtualKey.Enter) Add(); }
@@ -64,7 +71,7 @@ public sealed partial class SitesPage : Page
         Error.Text = kind == SiteRuleKind.Regex ? Texts.Get("sites.badRegex") : Texts.Get("sites.badAddress");
         Error.Visibility = pattern is null ? Visibility.Visible : Visibility.Collapsed;
         if (pattern is null || NewState.SelectedIndex < 0) return;
-        _config.SetSiteRule(pattern, _states[NewState.SelectedIndex], kind);
+        _config.SetSiteRule(pattern, _states[NewState.SelectedIndex], kind, enable: true);
         Pattern.Text = "";
     }
 

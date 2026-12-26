@@ -143,8 +143,8 @@ public sealed class ImeController
         nint layout = Native.GetKeyboardLayout(Native.GetWindowThreadProcessId(target, out _));
         nint? open = Control(target, Native.IMC_GETOPENSTATUS, 0);
         nint? conversion = Control(target, Native.IMC_GETCONVERSIONMODE, 0);
-        var kind = ChineseIme.Current;
         int language = (int)(layout & 0xFFFF);
+        var kind = (language & 0x3FF) == 0x04 ? ChineseIme.Current : ImeKind.Other;
         var methods = InputMethods.Enabled().Where(m => m.Id.Language == language).ToList();
         MethodId? sole = methods.Count == 1 && ((language & 0x3FF) == 0x04 || InputMethods.Active(20) == methods[0].Id)
             ? methods[0].Id : null;

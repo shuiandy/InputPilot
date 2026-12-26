@@ -168,13 +168,14 @@ public sealed partial class ConfigStore
                 File.Move(temp, _path, overwrite: true);
             });
             _current = next;
+            Problem = null;
         }
         Changed?.Invoke();
     }
 
     /// <summary>Null removes the rule, including its other settings.</summary>
     public void SetAppRule(string process, string name, InputState? state) =>
-        ChangeApp(process, rule => state is { } s ? (rule ?? new AppRule(process, name, s)) with { State = s } : null);
+        ChangeApp(process, rule => state is { } s ? OrNothing((rule ?? new AppRule(process, name, s)) with { State = s }) : null);
 
     public void SetAppPunctuation(string process, string name, bool english) =>
         ChangeApp(process, rule => OrNothing((rule ?? new AppRule(process, name, InputState.Unknown)) with { EnglishPunctuation = english }));
@@ -218,8 +219,8 @@ public sealed partial class ConfigStore
     });
 
     /// <summary>Null removes the rule. A rule keeps its place and its other settings when the state changes.</summary>
-    public void SetSiteRule(string pattern, InputState? state, SiteRuleKind kind = SiteRuleKind.WithSubdomains) => ChangeSite(pattern, kind, rule =>
-        state is not { } s ? null : (rule ?? new SiteRule(pattern, s, kind)) with { State = s });
+    public void SetSiteRule(string pattern, InputState? state, SiteRuleKind kind = SiteRuleKind.WithSubdomains, bool enable = false) => ChangeSite(pattern, kind, rule =>
+        state is not { } s ? null : (rule ?? new SiteRule(pattern, s, kind)) with { State = s, Enabled = enable || (rule?.Enabled ?? true) });
 
     public void SetSiteEnabled(string pattern, bool enabled, SiteRuleKind kind) =>
         ChangeSite(pattern, kind, rule => rule is null ? null : rule with { Enabled = enabled });
@@ -230,8 +231,8 @@ public sealed partial class ConfigStore
         Update(c => c with { Sites = Edit(c.Sites, r => r.Key == key, change) });
     }
 
-    public void SetTerminalRule(string program, InputState? state) => ChangeTerminal(program, rule =>
-        state is not { } s ? null : (rule ?? new TerminalRule(program, s)) with { State = s });
+    public void SetTerminalRule(string program, InputState? state, bool enable = false) => ChangeTerminal(program, rule =>
+        state is not { } s ? null : (rule ?? new TerminalRule(program, s)) with { State = s, Enabled = enable || (rule?.Enabled ?? true) });
 
     public void SetTerminalEnabled(string program, bool enabled) => ChangeTerminal(program, rule => rule is null ? null : rule with { Enabled = enabled });
 

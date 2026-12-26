@@ -20,6 +20,7 @@ public static class Log
                 string path = Path.Combine(ConfigStore.DefaultDirectory, "error.log");
                 UserFiles.Run(() =>
                 {
+                    Directory.CreateDirectory(ConfigStore.DefaultDirectory);
                     if (File.Exists(path) && new FileInfo(path).Length > 1_000_000) File.Move(path, path + ".old", true);
                     File.AppendAllText(path, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {text}{Environment.NewLine}");
                 });

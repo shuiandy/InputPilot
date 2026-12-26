@@ -15,6 +15,7 @@
             <controls:SettingsCard x:Name="CurrentCard" Header="{local:Text Key=apps.currentNone}" Description="{local:Text Key=apps.currentNoneDetail}">
                 <local:FlowPanel Spacing="16">
                     <CheckBox x:Name="CurrentPunctuation" MinWidth="0" Content="{local:Text Key=apps.punctuation}" Click="CurrentPunctuation_Click" ToolTipService.ToolTip="{local:Text Key=apps.punctuationHint}"/>
+                    <CheckBox x:Name="CurrentHideIndicator" MinWidth="0" Content="{local:Text Key=apps.hideIndicator}" Click="CurrentHideIndicator_Click"/>
                     <ComboBox x:Name="CurrentState" MinWidth="120" PlaceholderText="{local:Text Key=apps.noRule}" SelectionChanged="CurrentState_Changed" AutomationProperties.Name="{local:Text Key=apps.currentRule}"/>
                 </local:FlowPanel>
             </controls:SettingsCard>

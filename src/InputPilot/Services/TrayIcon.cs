@@ -8,7 +8,7 @@ namespace InputPilot.Services;
 /// <summary>Notification-area icon. Callbacks arrive on the tray thread.</summary>
 public sealed class TrayIcon : Win32Window
 {
-    private const uint Callback = WM_APP + 1;
+    private const uint Callback = WM_APP + 1, UpdateTipMessage = WM_APP + 2;
     private const int CmdOpen = 1, CmdToggle = 2, CmdExit = 3, CmdPunctuation = 7, CmdIndicator = 8, CmdClear = 9, CmdState = 10;
     private uint _taskbarCreated;
     private nint _icon;
@@ -30,11 +30,15 @@ public sealed class TrayIcon : Win32Window
         ChangeWindowMessageFilterEx(Handle, Callback, 1, 0);
         _icon = LoadImageW(0, Path.Combine(AppContext.BaseDirectory, "Assets", "inputpilot.ico"), 1,
             GetSystemMetrics(49), GetSystemMetrics(50), 0x10);
+        Config.Changed += OnConfigChanged;
         AddOrRetry();
     }
 
+    private void OnConfigChanged() => PostMessageW(Handle, UpdateTipMessage, 0, 0);
+
     protected override void OnClosing()
     {
+        Config.Changed -= OnConfigChanged;
         var data = Data();
         Shell_NotifyIconW(2, ref data);
         if (_icon != 0) DestroyIcon(_icon);
@@ -44,6 +48,7 @@ public sealed class TrayIcon : Win32Window
     {
         if (msg == _taskbarCreated && msg != 0) { AddOrRetry(); return 0; }
         if (msg == WM_TIMER) { AddOrRetry(); return 0; }
+        if (msg == UpdateTipMessage) { UpdateTip(); return 0; }
         if (msg != Callback) return null;
         switch ((uint)(lParam & 0xFFFF))
         {
@@ -62,10 +67,17 @@ public sealed class TrayIcon : Win32Window
         else SetTimer(Handle, 1, 2000, 0);
     }
 
+    private void UpdateTip()
+    {
+        var data = Data();
+        data.uFlags = 4; // NIF_TIP
+        Shell_NotifyIconW(1, ref data);
+    }
+
     private NOTIFYICONDATA Data() => new()
     {
         cbSize = Marshal.SizeOf<NOTIFYICONDATA>(), hWnd = Handle, uID = 1, uCallbackMessage = Callback, hIcon = _icon,
-        szTip = "InputPilot", szInfo = "", szInfoTitle = "",
+        szTip = Config.Current.Enabled ? "InputPilot" : Texts.Get("tray.tipPaused"), szInfo = "", szInfoTitle = "",
     };
 
     private void ShowMenu()
@@ -74,6 +86,7 @@ public sealed class TrayIcon : Win32Window
         var program = Program();
         var choices = Labels.States;
         nint menu = CreatePopupMenu(), states = 0;
+        bool attached = false;
         try
         {
             if (program is not null)
@@ -81,13 +94,13 @@ public sealed class TrayIcon : Win32Window
                 states = CreatePopupMenu();
                 var rule = config.App(program.Process);
                 for (int i = 0; i < choices.Count; i++)
-                    AppendMenuW(states, rule?.State == choices[i] ? 8u : 0u, CmdState + i, Labels.Of(choices[i]));
+                    AppendMenuW(states, rule?.State == choices[i] ? 8u : 0u, CmdState + i, Labels.Of(choices[i]).Replace("&", "&&"));
                 AppendMenuW(states, 0x800, 0, null);
                 AppendMenuW(states, rule?.EnglishPunctuation == true ? 8u : 0u, CmdPunctuation, Texts.Get("tray.punctuation"));
                 AppendMenuW(states, rule?.HideIndicator == true ? 8u : 0u, CmdIndicator, Texts.Get("tray.hideIndicator"));
                 AppendMenuW(states, 0x800, 0, null);
                 AppendMenuW(states, rule is null ? 1u : 0u, CmdClear, Texts.Get("tray.clear"));
-                AppendMenuW(menu, 0x10, states, Texts.Get("tray.program", Labels.ProgramName(program.ProcessPath, program.Process).Replace("&", "&&")));
+                attached = AppendMenuW(menu, 0x10, states, Texts.Get("tray.program", Labels.ProgramName(program.ProcessPath, program.Process).Replace("&", "&&")));
                 AppendMenuW(menu, 0x800, 0, null);
             }
             AppendMenuW(menu, config.Enabled ? 8u : 0u, CmdToggle, Texts.Get("tray.enabled"));
@@ -105,15 +118,19 @@ public sealed class TrayIcon : Win32Window
             else if (command == CmdToggle) Config.Update(c => c with { Enabled = !c.Enabled });
             else if (command == CmdPunctuation && program is not null)
                 Config.SetAppPunctuation(program.Process, Labels.ProgramName(program.ProcessPath, program.Process),
-                    config.App(program.Process)?.EnglishPunctuation != true);
+                    Config.Current.App(program.Process)?.EnglishPunctuation != true);
             else if (command == CmdIndicator && program is not null)
                 Config.SetAppIndicator(program.Process, Labels.ProgramName(program.ProcessPath, program.Process),
-                    config.App(program.Process)?.HideIndicator != true);
+                    Config.Current.App(program.Process)?.HideIndicator != true);
             else if (command >= CmdClear && program is not null)
                 Config.SetAppRule(program.Process, Labels.ProgramName(program.ProcessPath, program.Process),
                     command == CmdClear ? null : choices[command - CmdState]);
         }
-        finally { DestroyMenu(menu); }
+        finally
+        {
+            if (states != 0 && !attached) DestroyMenu(states);
+            DestroyMenu(menu);
+        }
     }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]

@@ -12,6 +12,7 @@ public sealed partial class TerminalPage : Page
 {
     private readonly ConfigStore _config = App.Current.Config;
     private readonly IReadOnlyList<Core.Ime.InputState> _states = Labels.States;
+    private int _searchId;
 
     public TerminalPage()
     {
@@ -34,10 +35,14 @@ public sealed partial class TerminalPage : Page
 
     private async void RunningMenu_Opening(object? sender, object e)
     {
+        int id = ++_searchId;
         RunningMenu.Items.Clear();
         RunningMenu.Items.Add(new MenuFlyoutItem { Text = Texts.Get("terminal.searching"), IsEnabled = false });
         var known = _config.Current.Terminal.Select(r => r.Program).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var running = (await Task.Run(TerminalReader.Running)).Where(p => !known.Contains(p)).ToList();
+        List<string> running;
+        try { running = (await Task.Run(TerminalReader.Running)).Where(p => !known.Contains(p)).ToList(); }
+        catch (Exception ex) { Log.Write("UI", ex); running = []; }
+        if (id != _searchId) return;
         RunningMenu.Items.Clear();
         foreach (string program in running)
         {
@@ -48,6 +53,8 @@ public sealed partial class TerminalPage : Page
         if (running.Count == 0) RunningMenu.Items.Add(new MenuFlyoutItem { Text = Texts.Get("terminal.noneRunning"), IsEnabled = false });
     }
 
+    private void Program_TextChanged(object sender, TextChangedEventArgs e) => Error.Visibility = Visibility.Collapsed;
+
     private void Add_Click(object sender, RoutedEventArgs e) => Add();
     private void Program_KeyDown(object sender, KeyRoutedEventArgs e) { if (e.Key == Windows.System.VirtualKey.Enter) Add(); }
 
@@ -57,7 +64,7 @@ public sealed partial class TerminalPage : Page
         bool valid = name.Length > 0 && !name.Any(c => c is ' ' or '\\' or '/' or '"');
         Error.Visibility = valid ? Visibility.Collapsed : Visibility.Visible;
         if (!valid || NewState.SelectedIndex < 0) return;
-        _config.SetTerminalRule(name, _states[NewState.SelectedIndex]);
+        _config.SetTerminalRule(name, _states[NewState.SelectedIndex], enable: true);
         Program.Text = "";
     }
 

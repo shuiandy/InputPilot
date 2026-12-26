@@ -18,7 +18,7 @@ public sealed class ShiftWatcher(Action<InputTarget> tapped, Action<Exception>? 
     {
         if (Volatile.Read(ref _target) is InputTarget current ? current == target : target is null) return;
         Volatile.Write(ref _target, target);
-        _thread ??= new MessageThread("InputPilot.Shift", onError: onError);
+        _thread ??= new MessageThread("InputPilot.Shift", onError: onError, onExit: () => { _hook?.Dispose(); _hook = null; });
         _thread.Post(() =>
         {
             if (Volatile.Read(ref _target) is null) { _hook?.Dispose(); _hook = null; }

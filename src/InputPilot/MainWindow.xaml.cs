@@ -27,8 +27,12 @@ public sealed partial class MainWindow : Window
         AppWindow.MoveAndResize(new RectInt32(area.X + (area.Width - width) / 2, area.Y + (area.Height - height) / 2, width, height));
         ShowLabels();
         ProblemBar.IsOpen = App.Current.Config.Problem is not null;
+        App.Current.Config.Changed += OnConfig;
+        Closed += (_, _) => App.Current.Config.Changed -= OnConfig;
         Nav.SelectedItem = Nav.MenuItems[0];
     }
+
+    private void OnConfig() => DispatcherQueue.TryEnqueue(() => ProblemBar.IsOpen = App.Current.Config.Problem is not null);
 
     public void BringToFront()
     {
@@ -79,7 +83,8 @@ public sealed partial class MainWindow : Window
 
     private void Nav_SelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args) => OpenPage();
 
-    private void OpenPage() =>
+    private void OpenPage()
+    {
         Page.Navigate((Nav.SelectedItem as NavigationViewItem)?.Tag switch
         {
             "sites" => typeof(SitesPage),
@@ -88,6 +93,8 @@ public sealed partial class MainWindow : Window
             "settings" => typeof(SettingsPage),
             _ => typeof(AppsPage),
         });
+        Page.BackStack.Clear();
+    }
 
     [DllImport("user32.dll")] private static extern uint GetDpiForWindow(nint hwnd);
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(nint hwnd);

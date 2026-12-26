@@ -146,6 +146,7 @@ public sealed class SystemProcesses : IProcessSource
     {
         if (Native.ProcessPath(id) is not { } path) return true;
         if (_console.TryGetValue(path, out bool known)) return known;
+        if (_console.Count > 500) _console.Clear();
         return _console[path] = ReadSubsystem(path) != 2;
     }
 
@@ -155,11 +156,14 @@ public sealed class SystemProcesses : IProcessSource
         try
         {
             using var file = new BinaryReader(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+            if (file.BaseStream.Length < 0x40) return 3;
             file.BaseStream.Position = 0x3C;
-            file.BaseStream.Position = file.ReadInt32() + 0x5C;
+            int pe = file.ReadInt32();
+            if (pe < 0 || pe + 0x5E > file.BaseStream.Length) return 3;
+            file.BaseStream.Position = pe + 0x5C;
             return file.ReadUInt16();
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return 3; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentOutOfRangeException) { return 3; }
     }
 
     public unsafe string? CommandLine(uint id) => WithProcess(id, h =>

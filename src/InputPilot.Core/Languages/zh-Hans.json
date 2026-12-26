@@ -131,6 +131,7 @@
   "tray.enabled": "自动切换",
   "tray.open": "打开设置",
   "tray.exit": "退出",
+  "tray.tipPaused": "InputPilot（已暂停）",
 
   "position.caret": "光标旁",
   "position.mouse": "鼠标旁",

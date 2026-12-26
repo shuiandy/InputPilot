@@ -38,7 +38,9 @@ public sealed class KeyboardHook : IDisposable
 
     public static void SendMask() => Send([Input(F24, 0x76, 0, Mask), Input(F24, 0x76, 2, Mask)]);
 
-    public static bool Send(List<INPUT> inputs) => SendInput((uint)inputs.Count, [.. inputs], Marshal.SizeOf<INPUT>()) > 0;
+    public static bool Send(List<INPUT> inputs) => SendCount(inputs) > 0;
+
+    public static int SendCount(List<INPUT> inputs) => (int)SendInput((uint)inputs.Count, [.. inputs], Marshal.SizeOf<INPUT>());
 
     public static INPUT Input(ushort vk, ushort scan, uint flags, nint extra) =>
         new() { type = 1, key = new KEYBDINPUT { vk = vk, scan = scan, flags = flags, extra = extra } };

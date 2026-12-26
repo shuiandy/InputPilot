@@ -31,10 +31,14 @@ public static class InputMethods
         {
             var list = new List<InputMethod>();
             ((IProfileManager)profiles).EnumProfiles(0, out var entries);
-            while (entries.Next(1, out var p, out uint count) == 0 && count == 1)
-                if (p.Type == TextService && (p.Flags & FlagEnabled) != 0 && p.Category == Keyboard
-                    && new MethodId(p.Language, p.Clsid, p.Profile) is var id && NameFrom(profiles, id) is { } name)
-                    list.Add(new InputMethod(id, name));
+            try
+            {
+                while (entries.Next(1, out var p, out uint count) == 0 && count == 1)
+                    if (p.Type == TextService && (p.Flags & FlagEnabled) != 0 && p.Category == Keyboard
+                        && new MethodId(p.Language, p.Clsid, p.Profile) is var id && NameFrom(profiles, id) is { } name)
+                        list.Add(new InputMethod(id, name));
+            }
+            finally { if (entries is not null) Marshal.FinalReleaseComObject(entries); }
             return list;
         }) ?? [];
         Volatile.Write(ref _enabledUntil, Environment.TickCount64 + 2000);

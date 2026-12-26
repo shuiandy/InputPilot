@@ -12,12 +12,13 @@ public sealed class MessageThread : IDisposable
     private readonly ManualResetEventSlim _ready = new();
     private readonly Action<uint, nint>? _onMessage;
     private readonly Action<Exception>? _onError;
+    private readonly Action? _onExit;
     private readonly Thread _thread;
     private uint _id;
 
-    public MessageThread(string name, Action<uint, nint>? onMessage = null, Action<Exception>? onError = null)
+    public MessageThread(string name, Action<uint, nint>? onMessage = null, Action<Exception>? onError = null, Action? onExit = null)
     {
-        (_onMessage, _onError) = (onMessage, onError);
+        (_onMessage, _onError, _onExit) = (onMessage, onError, onExit);
         _thread = new Thread(Run) { IsBackground = true, Name = name };
         _thread.Start();
         _ready.Wait();
@@ -43,6 +44,8 @@ public sealed class MessageThread : IDisposable
             }
             catch (Exception e) { _onError?.Invoke(e); }
         }
+        try { _onExit?.Invoke(); }
+        catch (Exception e) { _onError?.Invoke(e); }
     }
 
     public void Dispose()

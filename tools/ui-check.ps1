@@ -58,11 +58,11 @@ try {
  Check 'picked program is saved' ((Config).Apps.Count -eq 3)
  $toggle=[Windows.Automation.TogglePattern]::Pattern
  $boxes=@(All $root | Where-Object {$_.Current.ClassName -eq 'CheckBox'})
- Check 'saved punctuation setting is shown' ($boxes.Count -eq 7 -and $boxes[1].GetCurrentPattern($toggle).Current.ToggleState -eq 'On' -and $boxes[3].GetCurrentPattern($toggle).Current.ToggleState -eq 'Off')
- $boxes[4].GetCurrentPattern($toggle).Toggle(); Start-Sleep 1
+ Check 'saved punctuation setting is shown' ($boxes.Count -eq 8 -and $boxes[2].GetCurrentPattern($toggle).Current.ToggleState -eq 'On' -and $boxes[4].GetCurrentPattern($toggle).Current.ToggleState -eq 'Off')
+ $boxes[5].GetCurrentPattern($toggle).Toggle(); Start-Sleep 1
  Check 'hiding the badge for a program is saved' ((Config).Apps[1].HideIndicator -eq $true)
  $boxes=@(All $root | Where-Object {$_.Current.ClassName -eq 'CheckBox'})
- $boxes[3].GetCurrentPattern($toggle).Toggle(); Start-Sleep 1
+ $boxes[4].GetCurrentPattern($toggle).Toggle(); Start-Sleep 1
  Check 'punctuation setting is saved' ((Config).Apps[1].EnglishPunctuation -eq $true)
  $nav=@(All $root | Where-Object {$_.Current.ClassName -match 'NavigationViewItem$'})
  $nav[1].GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select(); Start-Sleep 1

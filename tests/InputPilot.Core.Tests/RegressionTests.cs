@@ -1,3 +1,4 @@
+using InputPilot.Core.Browser;
 using InputPilot.Core.Config;
 using InputPilot.Core.Engine;
 using InputPilot.Core.Ime;
@@ -213,5 +214,85 @@ public sealed class RegressionTests : IDisposable
         Assert.Equal([English, Chinese], InputStates.ChangeCycle([a, English, b], Chinese, true));
         Assert.Equal([English, a], InputStates.ChangeCycle([Chinese, English], a, true));
         Assert.Equal([Chinese, English, b], InputStates.CycleOptions([Chinese, English], [b]));
+    }
+
+    [Fact]
+    public void Shortcut_still_settles_while_automatic_switching_is_paused()
+    {
+        var policy = new SwitchPolicy();
+        var paused = Rules with { Enabled = false };
+        Assert.Equal(English, policy.Enter(Editor, paused, 0));
+        Assert.Null(policy.Observe(Chinese, 100)); // rule does not retry while paused
+        policy.Choose(Chinese, 1000);
+        Assert.Equal(Chinese, policy.Observe(English, 1050)); // shortcut retries during settle
+        Assert.Null(policy.Observe(English, 1500));
+    }
+
+    [Fact]
+    public void Setting_unknown_state_removes_an_otherwise_empty_app_rule()
+    {
+        var store = new ConfigStore(_dir);
+        store.SetAppRule("empty.exe", "Empty", Unknown);
+        Assert.Empty(store.Current.Apps);
+        store.SetAppPunctuation("keep.exe", "Keep", true);
+        store.SetAppRule("keep.exe", "Keep", Unknown);
+        Assert.Equal("keep.exe", Assert.Single(store.Current.Apps).Process);
+    }
+
+    [Fact]
+    public void Readding_disabled_site_or_terminal_rules_can_enable_them()
+    {
+        var store = new ConfigStore(_dir);
+        store.SetSiteRule("example.org", English);
+        store.SetSiteEnabled("example.org", false, SiteRuleKind.WithSubdomains);
+        store.SetSiteRule("example.org", Chinese);
+        Assert.False(Assert.Single(store.Current.Sites).Enabled);
+        store.SetSiteRule("example.org", Chinese, enable: true);
+        Assert.True(Assert.Single(store.Current.Sites).Enabled);
+
+        store.SetTerminalRule("pwsh", English);
+        store.SetTerminalEnabled("pwsh", false);
+        store.SetTerminalRule("pwsh", Chinese);
+        Assert.False(Assert.Single(store.Current.Terminal).Enabled);
+        store.SetTerminalRule("pwsh", Chinese, enable: true);
+        Assert.True(Assert.Single(store.Current.Terminal).Enabled);
+    }
+
+    [Fact]
+    public void Config_problem_clears_after_update_or_import()
+    {
+        string file = Path.Combine(_dir, "config.json");
+        File.WriteAllText(file, "{ bad");
+        var store = new ConfigStore(_dir);
+        Assert.NotNull(store.Problem);
+        store.SetAppRule("a.exe", "A", English);
+        Assert.Null(store.Problem);
+
+        File.WriteAllText(file, "{ bad");
+        var store2 = new ConfigStore(_dir);
+        Assert.NotNull(store2.Problem);
+        string valid = Path.Combine(_dir, "valid.json");
+        File.WriteAllText(valid, """{"Apps":[],"Sites":[]}""");
+        Assert.True(store2.Import(valid));
+        Assert.Null(store2.Problem);
+    }
+
+    [Fact]
+    public void Resetting_tap_detector_breaks_a_pending_double_tap()
+    {
+        var detector = new ModifierTapDetector();
+        Assert.Null(detector.Key(0xA3, true, Modifiers.None, false, 100));
+        Assert.Equal(new ModifierTap(Modifiers.RCtrl, false), detector.Key(0xA3, false, Modifiers.RCtrl, false, 150)?.Tap);
+        detector.Reset();
+        Assert.Null(detector.Key(0xA3, true, Modifiers.None, false, 200));
+        Assert.Equal(new ModifierTap(Modifiers.RCtrl, false), detector.Key(0xA3, false, Modifiers.RCtrl, false, 250)?.Tap);
+    }
+
+    [Fact]
+    public void Normalize_pattern_strips_only_leading_wildcard()
+    {
+        Assert.Equal("example.com", SiteMatcher.NormalizePattern("*.example.com"));
+        Assert.Equal("example.com/x", SiteMatcher.NormalizePattern("https://*.example.com/x"));
+        Assert.Equal("example.com/a*.b", SiteMatcher.NormalizePattern("example.com/a*.b"));
     }
 }

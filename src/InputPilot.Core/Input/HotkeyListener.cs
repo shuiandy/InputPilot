@@ -25,7 +25,7 @@ public sealed class HotkeyListener : IDisposable
     public HotkeyListener(ConfigStore config, Action<Exception>? onError = null)
     {
         (_config, _onError, _onKey) = (config, onError, OnKey);
-        _thread = new MessageThread("InputPilot.Hotkeys", OnMessage, onError);
+        _thread = new MessageThread("InputPilot.Hotkeys", OnMessage, onError, () => { _hook?.Dispose(); _hook = null; });
         _config.Changed += Refresh;
         Refresh();
     }
@@ -54,7 +54,12 @@ public sealed class HotkeyListener : IDisposable
         if (key.Extra is KeyboardHook.Mask or KeyboardHook.Own) return false;
         if (down && ModifierTap.FromKey((int)key.Vk) != 0 && Held() == 0) MouseUsed(); // forget earlier clicks
         if (_detector.Key((int)key.Vk, down, Held(), !down && MouseUsed(), Environment.TickCount64) is not { } tap) return false;
-        if (_suspended) { _thread.Post(() => Tapped?.Invoke(tap.Tap)); return false; }
+        if (_suspended)
+        {
+            if (!tap.Tap.Twice) KeyboardHook.SendMask();
+            _thread.Post(() => Tapped?.Invoke(tap.Tap));
+            return false;
+        }
         bool twice = tap.Tap.Twice && _taps.ContainsKey(tap.Tap);
         if (!_taps.TryGetValue(tap.Tap with { Twice = twice }, out var action)) return false;
         // A lone release would open a menu (Alt) or switch the IME (Shift), so press another key first. The second
@@ -87,6 +92,7 @@ public sealed class HotkeyListener : IDisposable
         for (int id = 0; id < _registered.Count; id++) UnregisterHotKey(0, id);
         _registered.Clear();
         _taps.Clear();
+        _detector.Reset();
         if (!_suspended)
         {
             var unavailable = new HashSet<ShortcutAction>();

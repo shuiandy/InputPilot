@@ -25,10 +25,11 @@ public sealed class SwitchEngine : IDisposable
     private readonly ImeController _ime = new();
     private readonly SwitchPolicy _policy = new();
     private readonly AutoResetEvent _signal = new(false);
+    private readonly ManualResetEventSlim _eventReady = new();
     private readonly CancellationTokenSource _stop = new();
     private readonly Native.WinEventProc _onEvent;
     private Thread? _events, _worker;
-    private uint _eventThreadId;
+    private volatile uint _eventThreadId;
     private readonly PunctuationFilter _punctuation;
     private readonly ShiftWatcher _shift;
     private ShortcutRequest? _requested;
@@ -60,6 +61,7 @@ public sealed class SwitchEngine : IDisposable
         _worker = new Thread(WorkLoop) { IsBackground = true, Name = "InputPilot.Worker" };
         _worker.SetApartmentState(ApartmentState.MTA);
         _events.Start();
+        _eventReady.Wait(2000);
         _worker.Start();
     }
 
@@ -104,6 +106,8 @@ public sealed class SwitchEngine : IDisposable
     private void EventLoop()
     {
         _eventThreadId = GetCurrentThreadId();
+        PeekMessageW(out _, 0, 0, 0, 0);
+        _eventReady.Set();
         nint[] hooks =
         [
             Native.SetWinEventHook(EventForeground, EventForeground, 0, _onEvent, 0, 0, 2),
@@ -111,7 +115,7 @@ public sealed class SwitchEngine : IDisposable
             Native.SetWinEventHook(EventNameChange, EventNameChange, 0, _onEvent, 0, 0, 2),
         ];
         while (GetMessageW(out _, 0, 0, 0) > 0) { }
-        foreach (nint hook in hooks) Native.UnhookWinEvent(hook);
+        foreach (nint hook in hooks) if (hook != 0) Native.UnhookWinEvent(hook);
     }
 
     private void OnWinEvent(nint hook, uint evt, nint hwnd, int idObject, int idChild, uint thread, uint time)
@@ -164,7 +168,7 @@ public sealed class SwitchEngine : IDisposable
 
         var reading = _ime.Read(target);
         if (!focus.IsCurrent) return last;
-        if (_policy.Observe(reading.State, Environment.TickCount64, reading.IdentifiedState) is { } again && config.Enabled)
+        if (_policy.Observe(reading.State, Environment.TickCount64, reading.IdentifiedState) is { } again)
         {
             _ime.Apply(target, again, _stop.Token, focus);
             reading = _ime.Read(target);
@@ -225,6 +229,7 @@ public sealed class SwitchEngine : IDisposable
     [StructLayout(LayoutKind.Sequential)]
     private struct MSG { public nint hwnd; public uint message; public nint wParam, lParam; public uint time; public int x, y; }
     [DllImport("user32.dll")] private static extern int GetMessageW(out MSG msg, nint hwnd, uint min, uint max);
+    [DllImport("user32.dll")] private static extern bool PeekMessageW(out MSG msg, nint hwnd, uint min, uint max, uint remove);
     [DllImport("user32.dll")] private static extern bool PostThreadMessageW(uint thread, uint msg, nint wParam, nint lParam);
     [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
     [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int vk);

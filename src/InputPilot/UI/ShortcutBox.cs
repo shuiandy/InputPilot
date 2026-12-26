@@ -15,6 +15,7 @@ namespace InputPilot.UI;
 /// <summary>Shows a shortcut; click it and press keys, or tap a modifier once or twice, to change it.</summary>
 public sealed partial class ShortcutBox : StackPanel
 {
+    private static ShortcutBox? _active;
     private readonly Button _keys = new() { MinWidth = 140 };
     private readonly Button _clear = new() { Content = new FontIcon { Glyph = "\uE711", FontSize = 12 }, Style = (Style)Application.Current.Resources["SubtleButtonStyle"] };
     private readonly DispatcherTimer _secondTap = new() { Interval = TimeSpan.FromMilliseconds(ModifierTapDetector.PairMs + ModifierTapDetector.TapMs) };
@@ -66,8 +67,18 @@ public sealed partial class ShortcutBox : StackPanel
         _tapped = null;
         _secondTap.Stop();
         var hotkeys = App.Current.Hotkeys;
-        if (on) hotkeys.Tapped += OnTap; else hotkeys.Tapped -= OnTap;
-        hotkeys.Suspended = on;
+        if (on)
+        {
+            if (_active is not null && !ReferenceEquals(_active, this)) _active.Record(false);
+            _active = this;
+            hotkeys.Tapped += OnTap;
+            hotkeys.Suspended = true;
+        }
+        else
+        {
+            hotkeys.Tapped -= OnTap;
+            if (ReferenceEquals(_active, this)) { _active = null; hotkeys.Suspended = false; }
+        }
         if (on) SetText(Texts.Get("shortcut.press")); else ShowCurrent();
     }
 
@@ -94,11 +105,12 @@ public sealed partial class ShortcutBox : StackPanel
         if (e.Key == VirtualKey.Escape) { Record(false); return; }
         if (e.Key is VirtualKey.Control or VirtualKey.Shift or VirtualKey.Menu or VirtualKey.LeftControl or VirtualKey.RightControl
             or VirtualKey.LeftShift or VirtualKey.RightShift or VirtualKey.LeftMenu or VirtualKey.RightMenu) return;
-        _tapped = null;
-        _secondTap.Stop();
         // With a Chinese IME on, the key arrives as "processed by the IME"; the original key is kept separately.
         var key = (int)e.Key == 0xE5 ? e.OriginalKey : e.Key;
         var combo = new KeyCombo(Down(VirtualKey.Control), Down(VirtualKey.Menu), Down(VirtualKey.Shift), (int)key);
+        if (key == VirtualKey.F24 && !combo.IsValid) return; // sent by HotkeyListener during a tap, see KeyboardHook.SendMask
+        _tapped = null;
+        _secondTap.Stop();
         if (!combo.IsValid) { SetText(Texts.Get("shortcut.tooFew")); return; }
         Save(combo.ToString());
     }
